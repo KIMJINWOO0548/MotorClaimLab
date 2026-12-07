@@ -78,6 +78,25 @@ py -3.12 -m venv .venv
 
 `capacity`는 `null`, `{"max_reviews": 100}`, `{"max_review_rate_bps": 500}`(5%) 중 하나를 받습니다. 비용·F1 최적 정책과 비교 기준을 검증 세트에서 `policy-selection.json`에 고정합니다. 완료된 `report.html`에서 테스트 조사량·혼동 행렬·가정 비용을 확인할 수 있습니다. `manifest.json`은 모든 산출물이 완성된 후 작성됩니다. 이 예시는 가정한 조사 비용과 실현 노출기간을 사용한 회고적 연구입니다. [v2 설계](docs/MOTORCLAIMLAB_V2_DESIGN.md)
 
+### v2 건별 설명과 검토 이력
+
+완료한 `study-v2`의 manifest SHA-256과 해당 원천의 계약 ID 1~5개를 담은 JSON을 로컬에 저장합니다. 예시의 `12345`는 설명하려는 로컬 계약 키로 바꿉니다. 출력 경로는 새 `reports/runs/` 하위 디렉터리를 사용합니다.
+
+```powershell
+$study = 'reports/runs/my-cost-study'
+$cases = 'reports/runs/my-cases.json'
+@{
+    schema_version = 1
+    study_digest = (Get-FileHash "$study/manifest.json" -Algorithm SHA256).Hash.ToLowerInvariant()
+    policy_ids = @(12345)
+} | ConvertTo-Json | Set-Content $cases -Encoding utf8
+.\.venv\Scripts\python.exe -m motorclaimlab explain-v2 --study $study --cases $cases --output reports/runs/my-case-explanation
+```
+
+원천 파일을 옮겼다면 `--input`으로 동일 바이트의 파일을 지정합니다. `--scenario`를 생략하면 봉인된 첫 비용 시나리오를 사용합니다. 설명은 검증 지표를 재현한 선택 모델과 그 시나리오의 잠긴 비용 최적 정책에 연결됩니다. `case-explanations.jsonl`에는 계약 순서대로 로그 빈도 상위 3개 기여도, 기타 합, 발생 점수, 건별 95% 구간과 `HUMAN_REVIEW` 사유가 기록됩니다. 200회 학습 계약 재표집에 기반하며, 구간은 고정한 모델 종류·참조·정책에서의 추정 변동을 나타냅니다. HGB의 정확한 Shapley 재적합 설명은 GLM·평균보다 오래 걸릴 수 있습니다.
+
+`case-audit.jsonl`과 manifest는 설명, 잠긴 결정, 사건의 해시를 연결합니다. 계약 ID 대신 작업 디렉터리의 로컬 키로 계산한 참조를 사용합니다. CLI가 출력한 manifest SHA-256을 별도 보관하면 검토 시 부모 증거를 대조할 수 있습니다. `review-explanation-v2 --audit DIR --parent-digest SHA256 --review PATH --output NEW_DIR`가 검토·정정을 새 번들로 작성합니다. 검토 JSON에는 `case_ref`, `explanation_digest`, `action` (`REVIEW` 또는 `CORRECTION`), `reviewer_role`, `approval_ref`, `reason`, `previous_decision` (첫 검토는 `null`), `decision`, `occurred_at` (UTC ISO 시각)을 넣습니다. 건별 파일과 키는 로컬 무시 경로에 보관합니다.
+
 ## 확인된 데이터 범위
 
 OpenML 원본 **678,013행·12열**, 청구 **36,102건**, 노출 합계 **358,499.445년**을 확인했습니다. 1년 초과 노출 1,224행과 4건 초과 청구 9행을 임의로 자르지 않고 보존합니다. SHA-256은 `a45363e056e2ea56408b38eeb9d4d04d7f6c6982eb7a14ed5e807c7c71807cdd`입니다.

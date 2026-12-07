@@ -37,6 +37,7 @@ class VerifiedBundle:
     kind: str
     manifest: dict
     artifacts: dict[str, bytes]
+    manifest_digest: str
 
 
 def canonical_bytes(value: object) -> bytes:
@@ -274,4 +275,4 @@ def load_bundle(run_dir: Path, expected_kind: str = "study-v2") -> VerifiedBundl
             raise ValueError(f"Bundle artifact hash or size mismatch: {name}")
     _validate_artifacts(artifacts, manifest["metadata"])
     _verify_snapshot(directory, before, snapshots)
-    return VerifiedBundle(expected_kind, manifest, artifacts)
+    return VerifiedBundle(expected_kind, manifest, artifacts, sha256(content))

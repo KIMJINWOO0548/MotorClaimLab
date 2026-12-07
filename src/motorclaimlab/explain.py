@@ -1,0 +1,396 @@
+"""Local explanations and training-refit intervals for fitted frequency models."""
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from hashlib import sha256
+from heapq import nsmallest
+from math import comb, fsum
+from numbers import Integral
+
+import numpy as np
+import pandas as pd
+from scipy.sparse import issparse
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.exceptions import ConvergenceWarning
+from sklearn.linear_model import PoissonRegressor
+from threadpoolctl import threadpool_limits
+
+from .data import _policy_hash
+from .decision import proxy_probability
+from .models import CATEGORICAL, COVARIATES, NUMERIC, FrequencyModel, MeanFrequency, _features
+
+MAX_REFERENCE_ROWS = 64
+MAX_CASES = 5
+MAX_PREDICTION_ROWS = 2048
+MIN_RESAMPLING_UNITS = 30
+MIN_VALID_DRAWS = 190
+DEFAULT_DRAWS = 200
+RECONSTRUCTION_TOLERANCE = 1e-8
+_FIT_FAILURES = (ValueError, ArithmeticError, ConvergenceWarning)
+
+
+@dataclass(frozen=True)
+class ExplanationReference:
+    background: pd.DataFrame
+    weights: np.ndarray
+    categorical_levels: dict[str, tuple[str | float, ...]]
+    numeric_bounds: dict[str, tuple[float, float]]
+    reference_digest: str
+
+    def out_of_support(self, row: pd.DataFrame) -> tuple[str, ...]:
+        """Name case covariates outside the full training population's support."""
+        point = _single_case(row).iloc[0]
+        outside = {
+            name for name, levels in self.categorical_levels.items() if point[name] not in levels
+        }
+        outside.update(
+            name
+            for name, (low, high) in self.numeric_bounds.items()
+            if not low <= point[name] <= high
+        )
+        return tuple(name for name in COVARIATES if name in outside)
+
+
+@dataclass(frozen=True)
+class FeatureContribution:
+    feature: str
+    value: float
+
+
+@dataclass(frozen=True)
+class PointExplanation:
+    base_log_rate: float
+    log_rate: float
+    annual_frequency: float
+    probability: float
+    contributions: dict[str, float]
+    top_contributions: tuple[FeatureContribution, ...]
+    other_contribution: float
+    reconstruction_error: float
+    structural_zero: bool
+
+
+@dataclass(frozen=True)
+class Interval:
+    lower: float
+    upper: float
+
+
+@dataclass(frozen=True)
+class CaseIntervals:
+    probability_interval: Interval | None
+    log_rate_interval: Interval | None
+    contribution_intervals: dict[str, Interval | None]
+    contribution_reasons: dict[str, str | None]
+    draws: int
+    valid_draws: int
+    failed_draws: int
+    resampling_units: int
+    seed: int
+    reason: str | None
+    sign_agreement: dict[str, float | None]
+    top_three_recurrence: dict[str, float | None]
+
+
+def _seed(seed: int) -> int:
+    if not isinstance(seed, Integral) or isinstance(seed, bool) or seed < 0:
+        raise ValueError("Explanation seed must be a nonnegative integer")
+    return int(seed)
+
+
+def _training_ids(train: pd.DataFrame) -> np.ndarray:
+    if train.empty or "IDpol" not in train:
+        raise ValueError("Explanation training requires policy IDs")
+    ids = train["IDpol"].to_numpy()
+    if ids.dtype.kind not in "iu" or not train["IDpol"].is_unique:
+        raise ValueError("Explanation training requires unique integer policy IDs")
+    return ids
+
+
+def _exposure(frame: pd.DataFrame) -> np.ndarray:
+    if "Exposure" not in frame or pd.api.types.is_bool_dtype(frame["Exposure"]):
+        raise ValueError("Explanation requires positive finite exposure")
+    exposure = pd.to_numeric(frame["Exposure"], errors="raise").to_numpy(dtype=np.float64)
+    if not np.isfinite(exposure).all() or np.any(exposure <= 0):
+        raise ValueError("Explanation requires positive finite exposure")
+    return exposure
+
+
+def _normalized_weights(weights: np.ndarray, length: int) -> np.ndarray:
+    weights = np.asarray(weights)
+    if (
+        weights.shape != (length,)
+        or weights.dtype.kind not in "iuf"
+        or not np.isfinite(weights).all()
+        or np.any(weights < 0)
+    ):
+        raise ValueError("Reference weights must be finite nonnegative numbers for every row")
+    try:
+        total = fsum(weights)
+    except OverflowError:
+        raise ValueError("Reference weight total must be positive and finite") from None
+    if not total > 0:
+        raise ValueError("Reference weight total must be positive and finite")
+    return weights.astype(np.float64) / total
+
+
+def build_reference(train: pd.DataFrame, seed: int) -> ExplanationReference:
+    """Freeze a hash-selected, exposure-weighted background and full training support."""
+    seed = _seed(seed)
+    ids = _training_ids(train)
+    features = _features(train)
+    exposure = _exposure(train)
+    indices = nsmallest(
+        MAX_REFERENCE_ROWS,
+        range(len(train)),
+        key=lambda i: (_policy_hash(int(ids[i]), seed, "v2-explanation-reference"), int(ids[i])),
+    )
+    background = features.iloc[indices].reset_index(drop=True)
+    weights = _normalized_weights(exposure[indices], len(background))
+    categorical = {name: tuple(sorted(features[name].unique().tolist())) for name in CATEGORICAL}
+    numeric = {name: (float(features[name].min()), float(features[name].max())) for name in NUMERIC}
+    payload = {
+        "version": 1,
+        "seed": seed,
+        "row_keys": [int(ids[index]) for index in indices],
+        "features": background.to_dict(orient="split"),
+        "weights": weights.tolist(),
+        "categorical_levels": categorical,
+        "numeric_bounds": numeric,
+    }
+    digest = sha256(
+        json.dumps(payload, sort_keys=True, allow_nan=False).encode("utf-8")
+    ).hexdigest()
+    return ExplanationReference(background, weights, categorical, numeric, digest)
+
+
+def _single_case(row: pd.DataFrame) -> pd.DataFrame:
+    if len(row) != 1:
+        raise ValueError("A point explanation requires exactly one case")
+    return _features(row)
+
+
+def _glm_contributions(
+    model: FrequencyModel, point: pd.DataFrame, background: pd.DataFrame, weights: np.ndarray
+) -> tuple[float, dict[str, float]]:
+    preprocessor = model.preprocessor
+    encoded = preprocessor.transform(pd.concat([point, background], ignore_index=True))
+    if issparse(encoded):
+        encoded = encoded.toarray()
+    center = weights @ encoded[1:]
+    coefficients = model.estimator.coef_
+    components = coefficients * (encoded[0] - center)
+    base = float(model.estimator.intercept_ + coefficients @ center)
+
+    grouped = {}
+    categorical = preprocessor.named_transformers_["categorical"]
+    start = preprocessor.output_indices_["categorical"].start
+    for name, levels in zip(CATEGORICAL, categorical.categories_, strict=True):
+        end = start + len(levels)
+        grouped[name] = fsum(components[start:end])
+        start = end
+    numeric = preprocessor.output_indices_["numeric"]
+    grouped.update(zip(NUMERIC, components[numeric].tolist(), strict=True))
+    return base, {name: grouped[name] for name in COVARIATES}
+
+
+def _hgb_contributions(
+    model: FrequencyModel, point: pd.DataFrame, background: pd.DataFrame, weights: np.ndarray
+) -> tuple[float, dict[str, float]]:
+    feature_count = len(COVARIATES)
+    subset_count = 1 << feature_count
+    bits = 1 << np.arange(feature_count)
+    values = np.empty(subset_count)
+    reference_rows = len(background)
+    subsets_per_batch = MAX_PREDICTION_ROWS // reference_rows
+    for start in range(0, subset_count, subsets_per_batch):
+        stop = min(start + subsets_per_batch, subset_count)
+        masks = np.arange(start, stop)[:, None] & bits
+        masks = np.repeat(masks != 0, reference_rows, axis=0)
+        hybrid = pd.DataFrame(
+            {
+                name: np.where(
+                    masks[:, i],
+                    point[name].iat[0],
+                    np.tile(background[name].to_numpy(), stop - start),
+                )
+                for i, name in enumerate(COVARIATES)
+            }
+        )
+        log_rates = np.log(model.predict(hybrid)).reshape(-1, reference_rows)
+        values[start:stop] = log_rates @ weights
+
+    multipliers = [1 / (feature_count * comb(feature_count - 1, n)) for n in range(feature_count)]
+    contributions = {}
+    for index, name in enumerate(COVARIATES):
+        bit = 1 << index
+        contributions[name] = fsum(
+            multipliers[subset.bit_count()] * (values[subset | bit] - values[subset])
+            for subset in range(subset_count)
+            if not subset & bit
+        )
+    return float(values[0]), contributions
+
+
+def _explain(
+    model: MeanFrequency | FrequencyModel,
+    point: pd.DataFrame,
+    exposure: np.ndarray,
+    background: pd.DataFrame,
+    weights: np.ndarray,
+) -> PointExplanation:
+    structural_zero = isinstance(model, MeanFrequency)
+    rates = model.predict(point)
+    log_rate = float(np.log(rates[0]))
+    if structural_zero:
+        base, contributions = log_rate, dict.fromkeys(COVARIATES, 0.0)
+    elif isinstance(model.estimator, PoissonRegressor):
+        base, contributions = _glm_contributions(model, point, background, weights)
+    elif isinstance(model.estimator, HistGradientBoostingRegressor):
+        base, contributions = _hgb_contributions(model, point, background, weights)
+    else:
+        raise ValueError("Unsupported frequency model for explanation")
+
+    error = abs(fsum((base, *contributions.values())) - log_rate)
+    if not np.isfinite(error):
+        raise ValueError("Feature contributions produced a nonfinite reconstruction error")
+    ranked = sorted(contributions, key=lambda name: -abs(contributions[name]))
+    return PointExplanation(
+        base_log_rate=base,
+        log_rate=log_rate,
+        annual_frequency=float(rates[0]),
+        probability=float(proxy_probability(rates, exposure)[0]),
+        contributions=contributions,
+        top_contributions=tuple(
+            FeatureContribution(name, contributions[name]) for name in ranked[:3]
+        ),
+        other_contribution=fsum(contributions[name] for name in ranked[3:]),
+        reconstruction_error=error,
+        structural_zero=structural_zero,
+    )
+
+
+def explain_point(
+    model: MeanFrequency | FrequencyModel,
+    row: pd.DataFrame,
+    background: pd.DataFrame,
+    weights: np.ndarray,
+) -> PointExplanation:
+    """Explain a frequency score on the log-rate scale and show its occurrence score."""
+    if not isinstance(model, (MeanFrequency, FrequencyModel)):
+        raise ValueError("Unsupported frequency model for explanation")
+    if not 1 <= len(background) <= MAX_REFERENCE_ROWS:
+        raise ValueError("Point explanation requires 1 to 64 reference rows")
+    return _explain(
+        model,
+        _single_case(row),
+        _exposure(row),
+        _features(background),
+        _normalized_weights(weights, len(background)),
+    )
+
+
+def _interval(values: list[float]) -> Interval | None:
+    lower, upper = np.percentile(values, [2.5, 97.5], method="linear")
+    return Interval(float(lower), float(upper)) if lower < upper else None
+
+
+def _summarize_draws(
+    points: list[PointExplanation], draws: int, units: int, seed: int
+) -> CaseIntervals:
+    valid = len(points)
+    intervals = dict.fromkeys(COVARIATES)
+    sign_agreement = dict.fromkeys(COVARIATES)
+    recurrence = dict.fromkeys(COVARIATES)
+    probability, log_rate = None, None
+    if units < MIN_RESAMPLING_UNITS:
+        reason = "INSUFFICIENT_RESAMPLING_UNITS"
+        failed = 0
+    else:
+        reason = "INSUFFICIENT_VALID_DRAWS" if valid < MIN_VALID_DRAWS else None
+        failed = draws - valid
+    reasons = dict.fromkeys(COVARIATES, reason)
+    if reason is None:
+        probability = _interval([point.probability for point in points])
+        log_rate = _interval([point.log_rate for point in points])
+        reason = None if probability is not None else "DEGENERATE_DISTRIBUTION"
+        if all(point.structural_zero for point in points):
+            reasons = dict.fromkeys(COVARIATES, "STRUCTURAL_ZERO")
+        else:
+            for name in COVARIATES:
+                values = [point.contributions[name] for point in points]
+                intervals[name] = _interval(values)
+                if intervals[name] is None:
+                    reasons[name] = "DEGENERATE_DISTRIBUTION"
+                signs = np.sign(values).astype(int) + 1
+                sign_agreement[name] = int(np.bincount(signs).max()) / valid
+                recurrence[name] = (
+                    sum(
+                        any(item.feature == name for item in point.top_contributions)
+                        for point in points
+                    )
+                    / valid
+                )
+
+    return CaseIntervals(
+        probability,
+        log_rate,
+        intervals,
+        reasons,
+        draws,
+        valid,
+        failed,
+        units,
+        seed,
+        reason,
+        sign_agreement,
+        recurrence,
+    )
+
+
+def bootstrap_intervals(
+    train: pd.DataFrame,
+    cases: pd.DataFrame,
+    reference: ExplanationReference,
+    fit: Callable[[pd.DataFrame], MeanFrequency | FrequencyModel],
+    *,
+    draws: int = DEFAULT_DRAWS,
+    seed: int,
+) -> list[CaseIntervals]:
+    """Refit from resampled training policies and reuse every fit for all fixed cases."""
+    seed = _seed(seed)
+    if not isinstance(draws, Integral) or isinstance(draws, bool) or draws < 1:
+        raise ValueError("Refit draws must be a positive integer")
+    draws = int(draws)
+    if not 1 <= len(cases) <= MAX_CASES:
+        raise ValueError("Refit intervals require 1 to 5 cases")
+    ids = _training_ids(train)
+    units = len(ids)
+    points = [[] for _ in range(len(cases))]
+    if units >= MIN_RESAMPLING_UNITS:
+        ordered_train = train.iloc[np.argsort(ids)]
+        case_features = _features(cases)
+        exposure = _exposure(cases)
+        rng = np.random.Generator(np.random.PCG64(seed))
+        with threadpool_limits(limits=2):
+            for _ in range(draws):
+                sample = ordered_train.iloc[rng.integers(units, size=units)].reset_index(drop=True)
+                try:
+                    model = fit(sample)
+                except _FIT_FAILURES:
+                    continue
+                for i, replicates in enumerate(points):
+                    try:
+                        result = _explain(
+                            model,
+                            case_features.iloc[[i]],
+                            exposure[i : i + 1],
+                            reference.background,
+                            reference.weights,
+                        )
+                    except _FIT_FAILURES:
+                        continue
+                    if result.reconstruction_error <= RECONSTRUCTION_TOLERANCE:
+                        replicates.append(result)
+    return [_summarize_draws(draw, draws, units, seed) for draw in points]

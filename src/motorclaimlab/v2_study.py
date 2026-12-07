@@ -331,6 +331,7 @@ def run_study(input_path: Path, config_path: Path, output_dir: Path) -> dict:
     start_ticks = time.perf_counter()
     execution = {
         "started_at_utc": started,
+        "working_directory": str(Path.cwd()),
         "command": [
             sys.executable,
             "-m",
@@ -389,7 +390,11 @@ def run_study(input_path: Path, config_path: Path, output_dir: Path) -> dict:
             }
             decision_digest = digest(decision)
             selection_bytes = canonical_bytes(
-                {"decision_digest": decision_digest, "decision": decision}
+                {
+                    "decision_digest": decision_digest,
+                    "decision": decision,
+                    "locked_at_utc": datetime.now(UTC).isoformat(),
+                }
             )
             selection_path = output_dir / "policy-selection.json"
             write_bytes(selection_path, selection_bytes)

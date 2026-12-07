@@ -48,6 +48,19 @@ def main(argv=None) -> int:
     )
     for field in ("input", "config", "output"):
         study_v2.add_argument(f"--{field}", type=Path, required=True)
+    explain_v2 = commands.add_parser(
+        "explain-v2", help="Replay a sealed study and write local case explanations"
+    )
+    for field in ("study", "cases", "output"):
+        explain_v2.add_argument(f"--{field}", type=Path, required=True)
+    explain_v2.add_argument("--input", type=Path, help="Override the recorded source path")
+    explain_v2.add_argument("--scenario", help="Use this scenario instead of the first sealed one")
+    review_v2 = commands.add_parser(
+        "review-explanation-v2", help="Record a review or correction in a new local bundle"
+    )
+    for field in ("audit", "review", "output"):
+        review_v2.add_argument(f"--{field}", type=Path, required=True)
+    review_v2.add_argument("--parent-digest", required=True, help="Independently retained SHA-256")
     args = parser.parse_args(argv)
     try:
         if args.command == "fetch":
@@ -94,6 +107,24 @@ def main(argv=None) -> int:
                     indent=2,
                 )
             )
+        elif args.command == "explain-v2":
+            from .v2_explain import run_explain
+
+            summary = run_explain(
+                args.study,
+                args.cases,
+                args.output,
+                input_path=args.input,
+                scenario_id=args.scenario,
+            )
+            print(json.dumps(summary, indent=2))
+        elif args.command == "review-explanation-v2":
+            from .v2_explain import run_explanation_review
+
+            summary = run_explanation_review(
+                args.audit, args.review, args.output, parent_digest=args.parent_digest
+            )
+            print(json.dumps(summary, indent=2))
         else:
             from .experiment import run_experiment
 
@@ -122,6 +153,8 @@ def main(argv=None) -> int:
             "sensitivity": "Sensitivity could not write or complete the local report.",
             "training-stability": "Could not complete the local training-stability report.",
             "study-v2": "Could not complete the v2 study. Check input, config and new output path.",
+            "explain-v2": "Could not explain cases. Check the sealed study, source and case list.",
+            "review-explanation-v2": "Could not record review. Check the parent digest and review.",
         }
         message = messages.get(args.command, f"MotorClaimLab: {error}")
         print(message, file=sys.stderr)

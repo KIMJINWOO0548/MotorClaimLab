@@ -14,6 +14,7 @@ from threadpoolctl import threadpool_limits
 
 CATEGORICAL = ["VehPower", "VehBrand", "VehGas", "Area", "Region"]
 NUMERIC = ["VehAge", "DrivAge", "BonusMalus", "Density"]
+_MODEL_NAMES = ("mean", "poisson_glm", "poisson_hgb")
 COVARIATES = [
     "VehPower",
     "VehAge",
@@ -76,6 +77,19 @@ class FrequencyModel:
 
 def fit_models(train: pd.DataFrame, seed: int = 20261101, max_iter: int = 100) -> dict[str, object]:
     """Fit on frequency targets with exposure weights; reject zero-claim training."""
+    return _fit_selected(train, _MODEL_NAMES, seed, max_iter)
+
+
+def fit_model(train: pd.DataFrame, name: str, seed: int = 20261101, max_iter: int = 100) -> object:
+    """Fit one frequency model, retaining any repeated training rows."""
+    if name not in _MODEL_NAMES:
+        raise ValueError(f"Unknown frequency model: {name}")
+    return _fit_selected(train, (name,), seed, max_iter)[name]
+
+
+def _fit_selected(
+    train: pd.DataFrame, names: tuple[str, ...], seed: int, max_iter: int
+) -> dict[str, object]:
     features = _features(train)
     if len(train) == 0:
         raise ValueError("Training data must contain rows")
@@ -96,15 +110,35 @@ def fit_models(train: pd.DataFrame, seed: int = 20261101, max_iter: int = 100) -
     target = claims / exposure
     if not np.all(np.isfinite(target)):
         raise ValueError("Training frequency must be finite")
-    baseline = MeanFrequency(float(total_claims / total_exposure))
-    _checked_rates(np.array([baseline.rate]))
-    glm_preprocessor = ColumnTransformer(
-        [
-            ("categorical", OneHotEncoder(handle_unknown="ignore"), CATEGORICAL),
-            ("numeric", StandardScaler(), NUMERIC),
-        ]
-    )
-    hgb_preprocessor = ColumnTransformer(
+    mean_rate = float(total_claims / total_exposure)
+    _checked_rates(np.array([mean_rate]))
+
+    fitted = {}
+    with threadpool_limits(limits=2), warnings.catch_warnings():
+        warnings.simplefilter("error", ConvergenceWarning)
+        for name in names:
+            if name == "mean":
+                fitted[name] = MeanFrequency(mean_rate)
+                continue
+            preprocessor, estimator = _regressor(name, seed, max_iter)
+            estimator.fit(preprocessor.fit_transform(features), target, sample_weight=exposure)
+            fitted[name] = FrequencyModel(preprocessor, estimator)
+    return fitted
+
+
+def _regressor(
+    name: str, seed: int, max_iter: int
+) -> tuple[ColumnTransformer, PoissonRegressor | HistGradientBoostingRegressor]:
+    if name == "poisson_glm":
+        preprocessor = ColumnTransformer(
+            [
+                ("categorical", OneHotEncoder(handle_unknown="ignore"), CATEGORICAL),
+                ("numeric", StandardScaler(), NUMERIC),
+            ]
+        )
+        return preprocessor, PoissonRegressor(alpha=1e-4, max_iter=300, tol=1e-6)
+
+    preprocessor = ColumnTransformer(
         [
             (
                 "categorical",
@@ -114,8 +148,7 @@ def fit_models(train: pd.DataFrame, seed: int = 20261101, max_iter: int = 100) -
             ("numeric", "passthrough", NUMERIC),
         ]
     )
-    glm = PoissonRegressor(alpha=1e-4, max_iter=300, tol=1e-6)
-    hgb = HistGradientBoostingRegressor(
+    estimator = HistGradientBoostingRegressor(
         loss="poisson",
         max_iter=max_iter,
         max_leaf_nodes=15,
@@ -125,12 +158,4 @@ def fit_models(train: pd.DataFrame, seed: int = 20261101, max_iter: int = 100) -
         random_state=seed,
         categorical_features=[True] * len(CATEGORICAL) + [False] * len(NUMERIC),
     )
-    with threadpool_limits(limits=2), warnings.catch_warnings():
-        warnings.simplefilter("error", ConvergenceWarning)
-        glm.fit(glm_preprocessor.fit_transform(features), target, sample_weight=exposure)
-        hgb.fit(hgb_preprocessor.fit_transform(features), target, sample_weight=exposure)
-    return {
-        "mean": baseline,
-        "poisson_glm": FrequencyModel(glm_preprocessor, glm),
-        "poisson_hgb": FrequencyModel(hgb_preprocessor, hgb),
-    }
+    return preprocessor, estimator
