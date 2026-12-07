@@ -58,6 +58,26 @@ py -3.12 -m venv .venv
 
 새 실행 폴더에는 `results.json`, `report.html`, `report.md`, SVG·PNG 차트, 설정 및 선택 기록이 생성됩니다. `predictions.csv`와 `split-membership.csv`는 재현 확인용 로컬 파일이며 공개하지 않습니다.
 
+### v2 비용 민감 임계치 연구
+
+`study-v2`는 관측 노출기간 중 계약별 청구 발생 여부에 대해 비용 정책을 비교합니다. 예시 설정을 `data/processed/v2-cost.json`에 저장한 뒤 새 출력 경로로 실행하세요.
+
+```json
+{
+  "schema_version": "motorclaimlab.study-config.v1",
+  "track": "policy_proxy",
+  "seed": 20261101,
+  "capacity": null,
+  "scenarios": [{"id": "example", "cost_unit": "units", "tn": 0, "fp": 1, "fn": 10, "tp": 1}]
+}
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m motorclaimlab study-v2 --input data/raw/freMTPL2freq.arff --config data/processed/v2-cost.json --output reports/runs/my-cost-study
+```
+
+`capacity`는 `null`, `{"max_reviews": 100}`, `{"max_review_rate_bps": 500}`(5%) 중 하나를 받습니다. 비용·F1 최적 정책과 비교 기준을 검증 세트에서 `policy-selection.json`에 고정합니다. 완료된 `report.html`에서 테스트 조사량·혼동 행렬·가정 비용을 확인할 수 있습니다. `manifest.json`은 모든 산출물이 완성된 후 작성됩니다. 이 예시는 가정한 조사 비용과 실현 노출기간을 사용한 회고적 연구입니다. [v2 설계](docs/MOTORCLAIMLAB_V2_DESIGN.md)
+
 ## 확인된 데이터 범위
 
 OpenML 원본 **678,013행·12열**, 청구 **36,102건**, 노출 합계 **358,499.445년**을 확인했습니다. 1년 초과 노출 1,224행과 4건 초과 청구 9행을 임의로 자르지 않고 보존합니다. SHA-256은 `a45363e056e2ea56408b38eeb9d4d04d7f6c6982eb7a14ed5e807c7c71807cdd`입니다.

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MotorClaimLab v2 completed policy-proxy bundle manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "state", "metadata", "artifacts"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "study-v2"},
+    "state": {"const": "COMPLETE"},
+    "metadata": {"$ref": "#/$defs/metadata"},
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policy-selection.json", "decision-results.json", "execution.json", "report.md", "report.html"],
+      "properties": {
+        "policy-selection.json": {"$ref": "#/$defs/artifact"},
+        "decision-results.json": {"$ref": "#/$defs/artifact"},
+        "execution.json": {"$ref": "#/$defs/artifact"},
+        "report.md": {"$ref": "#/$defs/artifact"},
+        "report.html": {"$ref": "#/$defs/artifact"}
+      }
+    }
+  },
+  "$defs": {
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "size_bytes"],
+      "properties": {
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "size_bytes": {"type": "integer", "minimum": 0, "maximum": 16777216}
+      }
+    },
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision_digest", "source_sha256", "code_sha256", "config_sha256", "lockfile_sha256", "environment", "splits"],
+      "properties": {
+        "decision_digest": {"$ref": "#/$defs/sha256"},
+        "source_sha256": {"$ref": "#/$defs/sha256"},
+        "code_sha256": {"$ref": "#/$defs/sha256"},
+        "config_sha256": {"$ref": "#/$defs/sha256"},
+        "lockfile_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+        "environment": {"type": "object"},
+        "splits": {"type": "object"}
+      },
+      "if": {"properties": {"lockfile_sha256": {"type": "null"}}},
+      "then": {
+        "properties": {"environment": {"required": ["lockfile_status"], "properties": {"lockfile_status": {"const": "UNAVAILABLE"}}}}
+      },
+      "else": {
+        "properties": {"environment": {"required": ["lockfile_status"], "properties": {"lockfile_status": {"const": "CAPTURED"}}}}
+      }
+    }
+  }
+}

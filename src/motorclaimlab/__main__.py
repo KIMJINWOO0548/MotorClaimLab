@@ -43,6 +43,11 @@ def main(argv=None) -> int:
     run.add_argument("--max-rows", type=int)
     run.add_argument("--max-iter", type=int, default=100)
     run.add_argument("--bootstrap-draws", type=int, default=200)
+    study_v2 = commands.add_parser(
+        "study-v2", help="Lock validation policies and compare scenario costs on held-out contracts"
+    )
+    for field in ("input", "config", "output"):
+        study_v2.add_argument(f"--{field}", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "fetch":
@@ -74,6 +79,21 @@ def main(argv=None) -> int:
             report = run_training_stability(args.input, args.results, args.selection, args.output)
             print(report["status"], report["reason"] or "")
             return 0 if report["status"] == "COMPARABLE" else 1
+        elif args.command == "study-v2":
+            from .v2_study import run_study
+
+            results = run_study(args.input, args.config, args.output)
+            print(
+                json.dumps(
+                    {
+                        "track": results["track"],
+                        "selected_model": results["selected_model"],
+                        "decision_digest": results["decision_digest"],
+                        "report": str(args.output / "report.html"),
+                    },
+                    indent=2,
+                )
+            )
         else:
             from .experiment import run_experiment
 
@@ -101,6 +121,7 @@ def main(argv=None) -> int:
         messages = {
             "sensitivity": "Sensitivity could not write or complete the local report.",
             "training-stability": "Could not complete the local training-stability report.",
+            "study-v2": "Could not complete the v2 study. Check input, config and new output path.",
         }
         message = messages.get(args.command, f"MotorClaimLab: {error}")
         print(message, file=sys.stderr)

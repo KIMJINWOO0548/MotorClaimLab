@@ -139,7 +139,9 @@ def _capture_source(path: Path, snapshot: BinaryIO) -> dict[str, str]:
     return {"source_sha256": sha256.hexdigest(), "source_md5": md5.hexdigest()}
 
 
-def load_source_snapshot(path: Path) -> tuple[pd.DataFrame, dict[str, str]]:
+def load_source_snapshot(
+    path: Path, *, csv_categories_as_text: bool = False
+) -> tuple[pd.DataFrame, dict[str, str]]:
     """Acquire a private snapshot, then parse only the bytes hashed during acquisition."""
     path = Path(path)
     suffix = path.suffix.lower()
@@ -148,7 +150,9 @@ def load_source_snapshot(path: Path) -> tuple[pd.DataFrame, dict[str, str]]:
     with TemporaryFile(mode="w+b") as snapshot:
         fingerprints = _capture_source(path, snapshot)
         snapshot.seek(0)
-        return _parse_source(snapshot, suffix), fingerprints
+        return _parse_source(
+            snapshot, suffix, csv_categories_as_text=csv_categories_as_text
+        ), fingerprints
 
 
 def load_dataset(path: Path) -> pd.DataFrame:
@@ -157,9 +161,12 @@ def load_dataset(path: Path) -> pd.DataFrame:
     return frame
 
 
-def _parse_source(snapshot: BinaryIO, suffix: str) -> pd.DataFrame:
+def _parse_source(
+    snapshot: BinaryIO, suffix: str, *, csv_categories_as_text: bool = False
+) -> pd.DataFrame:
     if suffix == ".csv":
-        frame = pd.read_csv(snapshot, nrows=MAX_INPUT_ROWS + 1)
+        categories = dict.fromkeys(CATEGORICAL, str) if csv_categories_as_text else None
+        frame = pd.read_csv(snapshot, nrows=MAX_INPUT_ROWS + 1, dtype=categories)
     else:
         with TextIOWrapper(snapshot, encoding="utf-8") as stream:
             contents = arff.load(stream, return_type=arff.DENSE_GEN)
