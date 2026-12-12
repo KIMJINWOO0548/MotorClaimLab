@@ -251,10 +251,10 @@ def _input_digest(frame, snapshot):
     )
 
 
-def _identity_tokens(scope, frame):
+def _identity_tokens(scope, frame, fields):
     return tuple(
         hashlib.sha256(f"{scope}:{field}:{key}".encode()).digest()
-        for field in ("observation_id", "group_id")
+        for field in fields
         for key in frame[field].unique()
     )
 
@@ -300,6 +300,9 @@ def evaluate_window(
     """Evaluate a validated temporal replay. No monitoring row is passed to fit."""
     frame = window.frame.sort_values("observation_id").reset_index(drop=True)
     source = reference.snapshot
+    identity_fields = ("observation_id", "group_id")
+    if reference.track == "temporal_frequency":
+        identity_fields += ("IDpol",)
     if (
         frame.empty
         or source.schema_digest != window.schema_digest
@@ -311,7 +314,7 @@ def evaluate_window(
         or (frame["score_at"] < calendar.start).any()
         or (frame["score_at"] >= calendar.end).any()
         or (frame["outcome_end"] > calendar.end).any()
-        or any(frame[key].isin(source.frame[key]).any() for key in ("group_id", "observation_id"))
+        or any(frame[key].isin(source.frame[key]).any() for key in identity_fields)
     ):
         raise ValueError("Window identity, source contract or time range mismatch")
     if reference.track == "claim_severity":
@@ -388,6 +391,11 @@ def evaluate_window(
         "reference_digest": reference.study_digest,
         "champion_digest": reference.decision_digest,
         "track": reference.track,
+        "scenario": (
+            {k: reference.decision["scenarios"][0][k] for k in ("id", "cost_unit")}
+            if reference.track == "claim_severity"
+            else None
+        ),
         "gate": GATE,
         "seed": seed,
         "status": status,
@@ -408,7 +416,7 @@ def evaluate_window(
         "episode_id": episode,
         "replaces_id": replaces_id,
     }
-    return MonitorDecision(aggregate, chain, _identity_tokens(scope, frame))
+    return MonitorDecision(aggregate, chain, _identity_tokens(scope, frame, identity_fields))
 
 
 _FILES = {"monitor.json", "report.html", "report.md", "execution.json"}
@@ -590,7 +598,10 @@ def run_monitor(
         "environment": _study_environment(),
         "started_at": datetime.now(UTC).isoformat(),
         "provenance": provenance,
-        "limitations": "Synthetic calendars. No deployment or refit.",
+        "limitations": (
+            "Synthetic calendars. Replay fits only the original training window. "
+            "No fitting on monitoring observations or deployment."
+        ),
     }
     request = None
     try:

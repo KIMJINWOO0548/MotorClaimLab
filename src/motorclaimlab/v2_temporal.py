@@ -442,9 +442,12 @@ def run_temporal_study(
                 "합성 시간순 자료의 모의 비용과 성능입니다. 실제 조사 효과는 측정하지 않습니다."
             ],
         }
-        write_json(output_dir / "reference.json", reference)
-        write_json(output_dir / "decision-results.json", results)
-        render_study(results, output_dir)
+        intended = {
+            "policy-selection.json": lock,
+            "reference.json": write_json(output_dir / "reference.json", reference),
+            "decision-results.json": write_json(output_dir / "decision-results.json", results),
+            **render_study(results, output_dir),
+        }
         environment = {
             **_study_environment(),
             "thread_limit": 2,
@@ -453,7 +456,7 @@ def run_temporal_study(
         _unchanged(snapshot, input_path, code_sha)
         if lock_path.read_bytes() != lock or sha256_file(config_path) != config_sha:
             raise ValueError("Temporal selection or settings changed after locking")
-        write_json(
+        intended["execution.json"] = write_json(
             output_dir / "execution.json",
             {
                 **execution,
@@ -473,6 +476,7 @@ def run_temporal_study(
             },
             (*ARTIFACTS, "reference.json"),
             kind=KIND,
+            intended=intended,
         )
         return results
     except Exception as error:

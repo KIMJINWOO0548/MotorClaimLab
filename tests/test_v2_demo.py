@@ -59,3 +59,27 @@ def test_demo_replays_a_noisy_study_explanations_and_one_gate(tmp_path, monkeypa
         assert estimate["valid_draws"] >= 190
         assert estimate["probability_interval"] is not None
     assert not (output / "candidate").exists()
+
+
+def test_demo_refuses_changed_final_monitor_before_publishing_index(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    main = runpy.run_path(str(_SCRIPT))["main"]
+    run = main.__globals__["_run"]
+    changed = []
+
+    def swap_cost(root, name, *args, **kwargs):
+        entry = run(root, name, *args, **kwargs)
+        if name == "degraded-2":
+            path = root / name / "monitor.json"
+            data = json.loads(path.read_bytes())
+            data["performance"]["value"] += 1
+            path.write_text(json.dumps(data), encoding="utf-8")
+            changed.append(name)
+        return entry
+
+    monkeypatch.setitem(main.__globals__, "_run", swap_cost)
+    output = Path("reports/runs/tampered")
+    code = main(["--output", str(output)])
+    assert changed == ["degraded-2"]
+    assert code == 1
+    assert not (output / "index.html").exists() and not (output / "summary.json").exists()

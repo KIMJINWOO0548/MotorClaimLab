@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';
+ base-uri 'none'; form-action 'none'">
+<title>합성 고액 청구의 조사 비용 비교 · MotorClaimLab</title><style>
+*{box-sizing:border-box}
+html{font:100%/1.65 system-ui,"Malgun Gothic",sans-serif;color:#152e32;background:#f7f8f5;
+ font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere}
+body,figure{margin:0}
+::selection{background:#b6e6df;color:#073f46}
+main,.mast,nav,footer{width:min(74rem,92%);margin-inline:auto}
+header{background:#073f46;color:#fff}
+.mast,.brand,nav{display:flex;align-items:center;flex-wrap:wrap}
+.mast{justify-content:space-between;gap:.4rem 1.5rem;padding-block:1rem}
+.brand{font-weight:750;letter-spacing:-.02em;font-size:1.18rem;gap:.65rem}
+.mast span{color:#ceece7;font-size:.92rem}
+nav{gap:.25rem 1.4rem;font-weight:650;margin-block:.5rem}
+nav a{padding:.6rem 0;text-decoration:none;border-bottom:2px solid transparent}
+nav a:hover{border-color:currentColor}
+a{color:#00635e;text-underline-offset:.21em;text-decoration-thickness:.09em}
+a:hover{color:#a23818}
+a:active,summary:active{color:#73270f}
+:focus-visible{outline:3px solid #af4219;outline-offset:3px}
+.skip{position:absolute;left:3%;top:-12rem;padding:1rem;background:#fff}
+.skip:focus{top:.5rem;z-index:2}
+h1,h2,h3,caption,summary{line-height:1.35;text-wrap:balance;letter-spacing:-.025em}
+h1{font-size:2rem;margin:1.45rem 0 .55rem}
+h2{font-size:1.42rem;margin:0 0 .75rem}
+h3{font-size:1.1rem;margin:1.25rem 0 .4rem}
+p{max-width:74ch;margin:.5rem 0}
+.lead{font-size:1.06rem}
+.note,footer{font-size:.93rem;color:#485e60}
+.warning{background:#ffede3;color:#873013;padding:.65rem 1rem;font-weight:650}
+section,footer{margin-top:2.25rem;padding-block:1.35rem .5rem;border-top:1px solid #b3c6c3}
+footer{padding-bottom:3rem}
+[id]{scroll-margin-top:1rem}
+section:target>h2{text-decoration:underline;text-decoration-color:#168678;text-underline-offset:.3em}
+code{font:.9em/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+details{margin:.8rem 0;background:#fff;border:1px solid #c8d4d1}
+details>*:not(summary){margin-inline:1rem}
+details>:last-child:not(summary){margin-bottom:1rem}
+summary{cursor:pointer;color:#073f46;font-weight:650;padding:1rem}
+summary:hover,details[open]>summary{background:#e0f2ef}
+.scroll{overflow:auto;scrollbar-color:#598581 #eef4f1;margin-block:1rem}
+table{background:#fff;width:100%;border-collapse:collapse;text-align:right;font-size:.91rem}
+caption{text-align:left;padding:.65rem 0;background:#f7f8f5;font-size:1rem;font-weight:700}
+td,th{padding:.58rem .8rem;border-bottom:1px solid #d9e1dd;white-space:nowrap}
+thead th{background:#e5efed;color:#294a4a}
+tr>:first-child{text-align:left}
+tbody tr:hover{background:#eff8f6}
+@media(max-width:42rem){
+ h1{font-size:1.55rem;margin-top:1rem} h2{font-size:1.25rem}
+ nav{column-gap:1rem;font-size:.92rem}
+ .mast{padding-block:.7rem}.mast span{font-size:.85rem}
+ section{margin-top:1.7rem} td,th{padding:.45rem .55rem}
+}
+@media print{
+ header,.skip,nav,footer{display:none}
+ html{font-size:10pt;color:#000;background:#fff}
+ main{width:100%}h1,h2,h3,caption,summary{break-after:avoid}
+ .scroll{overflow:visible} tr,figure{break-inside:avoid}
+ td,th{padding:.25rem;white-space:normal}table{font-size:8pt;table-layout:fixed}
+ details::details-content{content-visibility:visible}
+}
+
+.scenarios{display:flex;gap:.5rem 1.3rem;flex-wrap:wrap;margin-top:1rem}
+.scenarios a{padding-block:.35rem}
+#costs{border:0;margin-top:1rem;padding:0}
+.scenario{margin-top:.85rem;background:#fff;border:1px solid #c8d4d1}
+.scenario:target{border-color:#00635e}
+.scenario h3{margin:0;font-size:1.1rem;padding:.8rem 1.3rem;color:white;background:#073f46}
+.scenario h3 span{font-weight:400;color:#ceece7}
+.compare{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr)}
+.rule,.plot{padding:1.25rem 1.4rem}
+.rule{background:#e8f3f0}
+.rule strong{color:#073f46}
+.rule p:first-child{margin:0;font-weight:650}
+.rule .cut{font-size:1.28rem;margin:.25rem 0 .9rem}
+.rule .delta{border-top:1px solid #b4cfca;margin-top:1rem;padding-top:.8rem}
+.plot{align-self:center}
+figcaption{font-weight:700;margin-bottom:.75rem}
+.bars{display:grid;gap:.5rem 1rem;grid-template-columns:6rem minmax(4rem,1fr) max-content 5rem;
+ align-items:center;font-size:.92rem}
+.bar{display:contents}
+.bar b{text-align:right;font-weight:550}
+.track{display:block;background:#edf1ef}
+.track i{display:block;background:#678686;height:.85rem}
+.bar.locked{color:#00635e;font-weight:750}
+.bar.locked .track i{background:#00746b}
+.bar.locked b{font-weight:750}
+.breach{color:#a23818;font-weight:700;text-align:right}
+.plot .note{margin-top:1.2rem}
+@media(max-width:54rem){.compare{grid-template-columns:1fr}.rule,.plot{padding:1rem}}
+@media(max-width:38rem){
+ .rule .cut{font-size:1rem}
+ .rule .cut strong{display:block}
+ .bars{grid-template-columns:1fr;gap:.85rem}
+ .bar{display:grid;grid-template-columns:1fr 1fr;gap:.25rem .6rem}
+ .bar b{grid-column:2;grid-row:1}
+ .track{grid-row:2;grid-column:1/-1}
+ .breach:not(:empty){grid-row:3;grid-column:1/-1}
+ .bar .breach:empty{display:none}
+ .scenario h3{padding:.75rem 1rem}
+}
+</style></head>
+<body><a class="skip" href="#main">본문 바로가기</a>
+<header><div class="mast"><div class="brand">
+<svg viewBox="0 0 34 28" width="34" height="28" fill="none" aria-hidden="true">
+<path d="M2 25V14M11 25V9M20 25V13M29 25V3" stroke="#84ded0" stroke-width="4"/>
+<path d="M1 8L10 3L19 7L28 1" stroke="white" stroke-width="2"/>
+</svg>MotorClaimLab</div><span>모델 검증 연구</span></div></header>
+<nav aria-label="보고서 목차"><a href="#costs">정책별 비용</a><a href="#metrics">모델과 보정</a><a href="#evidence">검증 기록</a></nav>
+<main id="main"><h1>합성 고액 청구의 조사 비용 비교</h1><p class="lead">로지스틱 회귀의 조사 규칙을 검증 세트에서 고정하고 합성 청구 1,000건에 적용했습니다.</p>
+<section id="costs"><h2>정책별 비용</h2><p class="note">합성 고액 청구에 대한 가정 비용입니다. 비용이 낮을수록 유리합니다. 실제 절감액이나 심사 결정을 뜻하지 않습니다.</p><article class="scenario" id="scenario-1"><h3>demo <span>· 로지스틱 회귀 · 청구 1,000건당 units</span></h3><div class="compare"><div class="rule"><p>검증에서 고정한 비용 최적 규칙</p><p class="cut"><strong>점수 ≥ 0.2025499672729213</strong></p><p>검증 조사 299건 · 한도 300건</p><p class="warning">테스트 조사 314건 · 한도 300건 초과</p><p>미탐 62건 · 오탐 192건</p><p class="delta">고정 0.5 대비 비용 차이 <strong>-598</strong></p><p class="note">95% 쌍체 구간 [-737.15, -431.95]<br>구간 전체가 0보다 낮아 기준 대비 비용이 낮은 방향입니다.</p></div><figure class="plot"><figcaption>테스트 · 청구 1,000건당 가정 비용 (units)</figcaption><div class="bars"><div class="bar"><span>고정 0.5</span><span class="track" aria-hidden="true"><i style="width:83.26087%"></i></span><b>1532</b><span class="breach"></span></div><div class="bar"><span>이론 임계치</span><span class="track" aria-hidden="true"><i style="width:41.35870%"></i></span><b>761</b><span class="breach">한도 초과</span></div><div class="bar locked"><span>비용 최적</span><span class="track" aria-hidden="true"><i style="width:50.76087%"></i></span><b>934</b><span class="breach">한도 초과</span></div><div class="bar"><span>F1 최적</span><span class="track" aria-hidden="true"><i style="width:51.79348%"></i></span><b>953</b><span class="breach"></span></div><div class="bar"><span>모두 조사</span><span class="track" aria-hidden="true"><i style="width:54.34783%"></i></span><b>1000</b><span class="breach">한도 초과</span></div><div class="bar"><span>조사 없음</span><span class="track" aria-hidden="true"><i style="width:100.00000%"></i></span><b>1840</b><span class="breach"></span></div></div><p class="note">건당 비용 가정 · 미탐 10 · 오탐 1 · 정탐 1 · 정상 제외 0</p></figure></div></article></section>
+<section id="metrics"><h2>모델과 보정</h2>
+<p class="note">표를 펼치면 모델별 수치와 표본 수를 확인할 수 있습니다. 넓은 표에서는 좌우 방향키로 열을 이동하세요.</p>
+<details><summary>건당 비용 가정</summary><div class="scroll" tabindex="0" role="region" aria-label="건당 비용 가정"><table><caption>건당 비용 가정</caption><thead><tr>
+<th scope="col">Scenario</th>
+<th scope="col">Unit</th>
+<th scope="col">TN</th>
+<th scope="col">FP</th>
+<th scope="col">FN</th>
+<th scope="col">TP</th>
+</tr></thead><tbody>
+<tr><th scope="row">demo</th><td>units</td><td>0</td><td>1</td><td>10</td><td>1</td></tr>
+</tbody></table></div></details>
+<details><summary>검증 모델 성능</summary><div class="scroll" tabindex="0" role="region" aria-label="검증 모델 성능"><table><caption>검증 모델 성능</caption><thead><tr>
+<th scope="col">모델</th>
+<th scope="col">청구 수</th>
+<th scope="col">고액 청구 수</th>
+<th scope="col">ROC-AUC</th>
+<th scope="col">AP</th>
+<th scope="col">Brier</th>
+</tr></thead><tbody>
+<tr><th scope="row">severity_logit</th><td>1000</td><td>197</td><td>0.79933751</td><td>0.51163473</td><td>0.12762457</td></tr>
+</tbody></table></div></details>
+<details><summary>검증 확률 보정 · 점수 구간별 관측 비율과 평균 점수</summary><div class="scroll" tabindex="0" role="region" aria-label="검증 확률 보정 · 점수 구간별 관측 비율과 평균 점수"><table><caption>검증 확률 보정 · 점수 구간별 관측 비율과 평균 점수</caption><thead><tr>
+<th scope="col">모델</th>
+<th scope="col">점수 구간</th>
+<th scope="col">건수</th>
+<th scope="col">관측 비율</th>
+<th scope="col">평균 점수</th>
+</tr></thead><tbody>
+<tr><th scope="row">severity_logit</th><td>0.0–0.1</td><td>492</td><td>0.06097561</td><td>0.043058014</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.1–0.2</td><td>199</td><td>0.1959799</td><td>0.1469542</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.2–0.3</td><td>110</td><td>0.29090909</td><td>0.24513504</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.3–0.4</td><td>81</td><td>0.34567901</td><td>0.34516406</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.4–0.5</td><td>49</td><td>0.53061224</td><td>0.44758679</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.5–0.6</td><td>34</td><td>0.5</td><td>0.55143777</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.6–0.7</td><td>21</td><td>0.66666667</td><td>0.64621541</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.7–0.8</td><td>11</td><td>0.72727273</td><td>0.74322886</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.8–0.9</td><td>3</td><td>1</td><td>0.81631035</td></tr>
+</tbody></table></div></details>
+<details><summary>성능 기준 모델 성능</summary><div class="scroll" tabindex="0" role="region" aria-label="성능 기준 모델 성능"><table><caption>성능 기준 모델 성능</caption><thead><tr>
+<th scope="col">모델</th>
+<th scope="col">청구 수</th>
+<th scope="col">고액 청구 수</th>
+<th scope="col">ROC-AUC</th>
+<th scope="col">AP</th>
+<th scope="col">Brier</th>
+</tr></thead><tbody>
+<tr><th scope="row">severity_logit</th><td>1000</td><td>169</td><td>0.77790357</td><td>0.46723857</td><td>0.1167911</td></tr>
+</tbody></table></div></details>
+<details><summary>성능 기준 확률 보정 · 점수 구간별 관측 비율과 평균 점수</summary><div class="scroll" tabindex="0" role="region" aria-label="성능 기준 확률 보정 · 점수 구간별 관측 비율과 평균 점수"><table><caption>성능 기준 확률 보정 · 점수 구간별 관측 비율과 평균 점수</caption><thead><tr>
+<th scope="col">모델</th>
+<th scope="col">점수 구간</th>
+<th scope="col">건수</th>
+<th scope="col">관측 비율</th>
+<th scope="col">평균 점수</th>
+</tr></thead><tbody>
+<tr><th scope="row">severity_logit</th><td>0.0–0.1</td><td>517</td><td>0.061895551</td><td>0.043206292</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.1–0.2</td><td>191</td><td>0.16230366</td><td>0.1472602</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.2–0.3</td><td>114</td><td>0.24561404</td><td>0.24416436</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.3–0.4</td><td>64</td><td>0.3125</td><td>0.34279944</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.4–0.5</td><td>43</td><td>0.41860465</td><td>0.44396465</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.5–0.6</td><td>32</td><td>0.375</td><td>0.54554335</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.6–0.7</td><td>18</td><td>0.5</td><td>0.63809881</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.7–0.8</td><td>17</td><td>0.94117647</td><td>0.74040179</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.8–0.9</td><td>4</td><td>0.75</td><td>0.83640643</td></tr>
+</tbody></table></div></details>
+<details><summary>테스트 모델 성능</summary><div class="scroll" tabindex="0" role="region" aria-label="테스트 모델 성능"><table><caption>테스트 모델 성능</caption><thead><tr>
+<th scope="col">모델</th>
+<th scope="col">청구 수</th>
+<th scope="col">고액 청구 수</th>
+<th scope="col">ROC-AUC</th>
+<th scope="col">AP</th>
+<th scope="col">Brier</th>
+</tr></thead><tbody>
+<tr><th scope="row">severity_logit</th><td>1000</td><td>184</td><td>0.79622229</td><td>0.45744824</td><td>0.12429573</td></tr>
+</tbody></table></div></details>
+<details><summary>테스트 확률 보정 · 점수 구간별 관측 비율과 평균 점수</summary><div class="scroll" tabindex="0" role="region" aria-label="테스트 확률 보정 · 점수 구간별 관측 비율과 평균 점수"><table><caption>테스트 확률 보정 · 점수 구간별 관측 비율과 평균 점수</caption><thead><tr>
+<th scope="col">모델</th>
+<th scope="col">점수 구간</th>
+<th scope="col">건수</th>
+<th scope="col">관측 비율</th>
+<th scope="col">평균 점수</th>
+</tr></thead><tbody>
+<tr><th scope="row">severity_logit</th><td>0.0–0.1</td><td>479</td><td>0.050104384</td><td>0.04564413</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.1–0.2</td><td>206</td><td>0.17961165</td><td>0.14170657</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.2–0.3</td><td>114</td><td>0.28947368</td><td>0.25089449</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.3–0.4</td><td>70</td><td>0.34285714</td><td>0.35071328</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.4–0.5</td><td>59</td><td>0.47457627</td><td>0.44760213</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.5–0.6</td><td>33</td><td>0.45454545</td><td>0.54587386</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.6–0.7</td><td>25</td><td>0.56</td><td>0.64404268</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.7–0.8</td><td>10</td><td>0.6</td><td>0.72908086</td></tr>
+<tr><th scope="row">severity_logit</th><td>0.8–0.9</td><td>4</td><td>0.75</td><td>0.8251036</td></tr>
+</tbody></table></div></details>
+<details><summary>전체 정책 비교 · 혼동 행렬과 F1은 관측별로 한 번씩 집계</summary><div class="scroll" tabindex="0" role="region" aria-label="전체 정책 비교 · 혼동 행렬과 F1은 관측별로 한 번씩 집계"><table><caption>전체 정책 비교 · 혼동 행렬과 F1은 관측별로 한 번씩 집계</caption><thead><tr>
+<th scope="col">분할</th>
+<th scope="col">모델</th>
+<th scope="col">시나리오</th>
+<th scope="col">정책</th>
+<th scope="col">규칙</th>
+<th scope="col">TN/FP/FN/TP</th>
+<th scope="col">조사 수</th>
+<th scope="col">조사 비율</th>
+<th scope="col">한도</th>
+<th scope="col">한도 준수</th>
+<th scope="col">총비용</th>
+<th scope="col">청구 1,000건당 비용</th>
+<th scope="col">F1</th>
+<th scope="col">청구 1,000건당 차이 (0.5 대비)</th>
+<th scope="col">95% 쌍체 구간 (테스트)</th>
+</tr></thead><tbody>
+<tr><th scope="row">검증</th><td>severity_logit</td><td>demo</td><td>fixed_0_5</td><td>p ≥ 0.5</td><td>776/27/155/42</td><td>69</td><td>6.90%</td><td>300</td><td>이내</td><td>1619</td><td>1619</td><td>0.31578947</td><td>Unavailable</td><td>Unavailable</td></tr>
+<tr><th scope="row">검증</th><td>severity_logit</td><td>demo</td><td>theoretical</td><td>p ≥ 0.1</td><td>462/341/30/167</td><td>508</td><td>50.80%</td><td>300</td><td>초과</td><td>808</td><td>808</td><td>0.47375887</td><td>Unavailable</td><td>Unavailable</td></tr>
+<tr><th scope="row">검증</th><td>severity_logit</td><td>demo</td><td>cost_optimal</td><td>p ≥ 0.2025499672729213</td><td>630/173/71/126</td><td>299</td><td>29.90%</td><td>300</td><td>이내</td><td>1009</td><td>1009</td><td>0.50806452</td><td>Unavailable</td><td>Unavailable</td></tr>
+<tr><th scope="row">검증</th><td>severity_logit</td><td>demo</td><td>f1_optimal</td><td>p ≥ 0.22235284545094441</td><td>649/154/76/121</td><td>275</td><td>27.50%</td><td>300</td><td>이내</td><td>1035</td><td>1035</td><td>0.51271186</td><td>Unavailable</td><td>Unavailable</td></tr>
+<tr><th scope="row">검증</th><td>severity_logit</td><td>demo</td><td>all</td><td>ALL</td><td>0/803/0/197</td><td>1000</td><td>100.00%</td><td>300</td><td>초과</td><td>1000</td><td>1000</td><td>0.32915622</td><td>Unavailable</td><td>Unavailable</td></tr>
+<tr><th scope="row">검증</th><td>severity_logit</td><td>demo</td><td>none</td><td>NONE</td><td>803/0/197/0</td><td>0</td><td>0.00%</td><td>300</td><td>이내</td><td>1970</td><td>1970</td><td>0</td><td>Unavailable</td><td>Unavailable</td></tr>
+<tr><th scope="row">성능 기준</th><td>severity_logit</td><td>demo</td><td>fixed_0_5</td><td>p ≥ 0.5</td><td>800/31/129/40</td><td>71</td><td>7.10%</td><td>300</td><td>이내</td><td>1361</td><td>1361</td><td>0.33333333</td><td>Unavailable</td><td>Unavailable</td></tr>
+<tr><th scope="row">성능 기준</th><td>severity_logit</td><td>demo</td><td>theoretical</td><td>p ≥ 0.1</td><td>485/346/32/137</td><td>483</td><td>48.30%</td><td>300</td><td>초과</td><td>803</td><td>803</td><td>0.4202454</td><td>Unavailable</td><td>Unavailable</td></tr>
+<tr><th scope="row">성능 기준</th><td>severity_logit</td><td>demo</td><td>cost_optimal</td><td>p ≥ 0.2025499672729213</td><td>648/183/65/104</td><td>287</td><td>28.70%</td><td>300</td><td>이내</td><td>937</td><td>937</td><td>0.45614035</td><td>Unavailable</td><td>Unavailable</td></tr>
+<tr><th scope="row">성능 기준</th><td>severity_logit</td><td>demo</td><td>f1_optimal</td><td>p ≥ 0.22235284545094441</td><td>668/163/72/97</td><td>260</td><td>26.00%</td><td>300</td><td>이내</td><td>980</td><td>980</td><td>0.45221445</td><td>Unavailable</td><td>Unavailable</td></tr>
+<tr><th scope="row">성능 기준</th><td>severity_logit</td><td>demo</td><td>all</td><td>ALL</td><td>0/831/0/169</td><td>1000</td><td>100.00%</td><td>300</td><td>초과</td><td>1000</td><td>1000</td><td>0.28913601</td><td>Unavailable</td><td>Unavailable</td></tr>
+<tr><th scope="row">성능 기준</th><td>severity_logit</td><td>demo</td><td>none</td><td>NONE</td><td>831/0/169/0</td><td>0</td><td>0.00%</td><td>300</td><td>이내</td><td>1690</td><td>1690</td><td>0</td><td>Unavailable</td><td>Unavailable</td></tr>
+<tr><th scope="row">테스트</th><td>severity_logit</td><td>demo</td><td>fixed_0_5</td><td>p ≥ 0.5</td><td>782/34/146/38</td><td>72</td><td>7.20%</td><td>300</td><td>이내</td><td>1532</td><td>1532</td><td>0.296875</td><td>0</td><td>[0, 0] (structural)</td></tr>
+<tr><th scope="row">테스트</th><td>severity_logit</td><td>demo</td><td>theoretical</td><td>p ≥ 0.1</td><td>455/361/24/160</td><td>521</td><td>52.10%</td><td>300</td><td>초과</td><td>761</td><td>761</td><td>0.45390071</td><td>-771</td><td>[-946.075, -561.575]</td></tr>
+<tr><th scope="row">테스트</th><td>severity_logit</td><td>demo</td><td>cost_optimal</td><td>p ≥ 0.2025499672729213</td><td>624/192/62/122</td><td>314</td><td>31.40%</td><td>300</td><td>초과</td><td>934</td><td>934</td><td>0.48995984</td><td>-598</td><td>[-737.15, -431.95]</td></tr>
+<tr><th scope="row">테스트</th><td>severity_logit</td><td>demo</td><td>f1_optimal</td><td>p ≥ 0.22235284545094441</td><td>641/175/66/118</td><td>293</td><td>29.30%</td><td>300</td><td>이내</td><td>953</td><td>953</td><td>0.49475891</td><td>-579</td><td>[-719.075, -420.925]</td></tr>
+<tr><th scope="row">테스트</th><td>severity_logit</td><td>demo</td><td>all</td><td>ALL</td><td>0/816/0/184</td><td>1000</td><td>100.00%</td><td>300</td><td>초과</td><td>1000</td><td>1000</td><td>0.31081081</td><td>-532</td><td>[-726.55, -299.8]</td></tr>
+<tr><th scope="row">테스트</th><td>severity_logit</td><td>demo</td><td>none</td><td>NONE</td><td>816/0/184/0</td><td>0</td><td>0.00%</td><td>300</td><td>이내</td><td>1840</td><td>1840</td><td>0</td><td>308</td><td>[233.775, 401.05]</td></tr>
+</tbody></table></div></details>
+</section><section id="evidence"><h2>검증 기록과 해석 범위</h2>
+<p>이론 임계치는 점수가 잘 보정됐다고 가정합니다. 비용 차이는 같은 모델의 고정 0.5 정책 비용을 뺀 값입니다. 테스트 구간은 모델과 정책을 고정한 뒤 두 정책에서 같은 달력 블록을 쌍으로 재표집한 결과입니다. 모델을 다시 학습하거나 미래 환경이 바뀌면서 생길 수 있는 변동은 반영하지 않습니다.</p>
+<p class="note">합성 시간순 자료의 모의 비용과 성능입니다. 실제 조사 효과는 측정하지 않습니다.</p>
+<p><code>검증 결정 SHA-256 · 26d1d1049421b4f1ce1de706bc9e6b7e181c1661c76259f093105edf4b08f3bc</code></p></section></main>
+<footer><a href="#main">본문 처음으로</a> · MotorClaimLab v2 · 교육용 오프라인 연구</footer>
+</body></html>

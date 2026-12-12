@@ -72,8 +72,11 @@ def write_bytes(path: Path, content: bytes) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def write_json(path: Path, value: object) -> None:
-    write_bytes(path, canonical_bytes(value) + b"\n")
+def write_json(path: Path, value: object) -> bytes:
+    """Keep the exact intended bytes for comparison at publication."""
+    content = canonical_bytes(value) + b"\n"
+    write_bytes(path, content)
+    return content
 
 
 def _fingerprint(info: os.stat_result) -> tuple[int, ...]:
@@ -240,7 +243,12 @@ def _validate_manifest(manifest: dict, kind: str, names: frozenset[str]) -> None
 
 
 def publish_manifest(
-    run_dir: Path, metadata: dict, artifact_names: Iterable[str], *, kind: str = "study-v2"
+    run_dir: Path,
+    metadata: dict,
+    artifact_names: Iterable[str],
+    *,
+    kind: str = "study-v2",
+    intended: dict[str, bytes] | None = None,
 ) -> dict:
     """Publish the final completion record only after verifying the study artifacts."""
     if kind not in _ARTIFACTS:
@@ -255,6 +263,8 @@ def publish_manifest(
     artifacts, snapshots = {}, {}
     for name in sorted(expected):
         artifacts[name], snapshots[name] = _file_snapshot(directory / name)
+    if intended is not None and artifacts != intended:
+        raise ValueError("Study artifacts changed before publication")
     _validate_artifacts(artifacts, metadata)
     manifest = {
         "schema_version": 1,

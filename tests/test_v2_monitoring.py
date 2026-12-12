@@ -135,6 +135,23 @@ def test_input_alert_retained_while_labels_pending(tmp_path, monkeypatch):
         content = (root / "shifted" / artifact).read_text(encoding="utf-8")
         assert "new-value" not in content and "<script" not in content
         assert "Region" in content and "PERFORMANCE_PENDING" in content
+        assert "분포는 경보 기준 이내입니다" not in content
+
+
+@pytest.mark.parametrize("reuse", ["study", "monitor"])
+def test_policy_id_cannot_reappear_under_new_observation_and_group(tmp_path, monkeypatch, reuse):
+    monkeypatch.chdir(tmp_path)
+    root = setup_study()
+    prior = rows(degraded=True)
+    run(root, "a", prior)
+    duplicate = rows(1, degraded=True)
+    duplicate.loc[0, "IDpol"] = 1 if reuse == "study" else prior.loc[0, "IDpol"]
+    blocked = run(root, "duplicate", duplicate, 1, history=("a",))
+    assert blocked["status"] == "BLOCKED_DATA" and blocked["exit_code"] == 4
+    assert not (root / "duplicate/gate-request.json").exists()
+    # Rejection cannot consume the valid next period or issue an early request.
+    valid = run(root, "b", rows(1, degraded=True), 1, history=("a",))
+    assert valid["status"] == "RETRAIN_REQUESTED" and valid["issued"]
 
 
 def test_performance_only_two_windows_requests_retrain(tmp_path, monkeypatch):
@@ -151,6 +168,10 @@ def test_performance_only_two_windows_requests_retrain(tmp_path, monkeypatch):
     assert second["previous_digest"] == manifest_hash(root / "a")
     assert second["episode_id"] == first["episode_id"]
     assert second["request_id"] and second["breach_count"] == 2
+    for ext in ("md", "html"):
+        report = (root / "b" / f"report.{ext}").read_text(encoding="utf-8")
+        assert "입력 9개와 점수 분포는 경보 기준 이내입니다." in report
+        assert "성숙한 자료에서 성능 저하가 2회 연속 확인됐습니다." in report
     assert (root / "b" / "gate-request.json").is_file()
     evidence = json.loads((root / "b" / "gate-request.json").read_bytes())
     assert evidence["snapshot_as_of"] == "2025-01-01T00:00:00+00:00"
@@ -219,6 +240,12 @@ def test_severity_requires_both_classes_and_reports_cost_units(tmp_path, monkeyp
     assert same["performance"]["metric"] == "cost_per_1000"
     assert same["performance"]["limit"] >= 100
     assert 0 <= same["performance"]["brier"] <= 1
+    assert same["scenario"] == {"id": "example", "cost_unit": "units"}
+    for filename in ("report.md", "report.html"):
+        text = (root / "same" / filename).read_text(encoding="utf-8")
+        assert "example" in text and "units" in text
+    trace = json.loads((root / "same/execution.json").read_bytes())
+    assert "original training" in trace["limitations"]
 
 
 def test_row_order_replay_preserves_decision_and_cannot_overwrite(tmp_path, monkeypatch):

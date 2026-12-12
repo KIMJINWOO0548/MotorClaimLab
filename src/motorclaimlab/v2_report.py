@@ -346,8 +346,8 @@ def _tables(results):
     )
 
 
-def render_study(results: dict, output_dir: Path) -> None:
-    """Write the offline HTML and Markdown comparisons into a fresh bundle."""
+def render_study(results: dict, output_dir: Path) -> dict[str, bytes]:
+    """Write comparisons and return their original bytes for the final seal."""
     title, summary, method = _intro(results)
     limits = results.get("limitations", [LIMITATION])
     identity = f"검증 결정 SHA-256 · {results['decision_digest']}"
@@ -390,5 +390,10 @@ def render_study(results: dict, output_dir: Path) -> None:
     html.extend(f'<p class="note">{escape(line)}</p>' for line in limits)
     html.append(f"<p><code>{escape(identity)}</code></p></section>")
     report = page(title, "모델 검증 연구", nav, "\n".join(html), extra_css=_STYLE)
-    write_bytes(output_dir / "report.html", report.encode("utf-8"))
-    write_bytes(output_dir / "report.md", "\n".join(markdown).encode("utf-8"))
+    reports = {
+        "report.html": report.encode("utf-8"),
+        "report.md": "\n".join(markdown).encode("utf-8"),
+    }
+    for name, content in reports.items():
+        write_bytes(output_dir / name, content)
+    return reports

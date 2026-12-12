@@ -105,6 +105,18 @@ def _trends(windows):
         )
 
 
+def _capacity(reviews):
+    if reviews is None:
+        return ""
+    validation, test, limit = (reviews[key] for key in ("validation", "test", "limit"))
+    if not all(type(v) is int and v >= 0 for v in (validation, test, limit)):
+        raise ValueError("Invalid demonstration review totals")
+    label = f"조사량 · 검증 {validation:,}건 → 테스트 {test:,}건 · 한도 {limit:,}건"
+    if test > limit:
+        return f'<p class="warning">{label} · {test - limit:,}건 초과</p>'
+    return f"<p>{label} 이내</p>"
+
+
 def render_index(root: Path, summary: dict) -> None:
     """Render only the demonstrated timeline, using a fixed allowlist of relative links."""
     _check(summary)
@@ -113,10 +125,11 @@ def render_index(root: Path, summary: dict) -> None:
     body = (
         '<p class="lead">합성 청구에서 고액 손해를 놓치는 비용과 조사 비용을 비교합니다. '
         "검증에서 고정한 규칙을 유지한 채 세 기간의 성능 변화를 살펴보세요.</p>"
+        f"{_capacity(summary['study'].get('reviews'))}"
         '<div class="study-links" id="study"><a href="study/report.html">조사 규칙과 비용 비교</a>'
         '<a href="explanation/case-report.html">건별 기여도와 감사 이력</a></div>'
         '<p class="note">건별 자료는 로컬 전용입니다. 이 폴더를 외부에 공유하지 마세요.</p>'
-        '<section id="trend"><h2>두 기간 연속 비용이 증가했습니다</h2>'
+        '<section id="trend"><h2>두 기간 연속 성능 저하 기준을 넘었습니다</h2>'
         "<p>청구 1,000건당 가정 비용을 같은 기준 기간과 비교했습니다. "
         f"기준 비용은 {reference:,.6g}입니다.</p>"
         '<p class="note">점은 비용 차이, 가로선은 95% 구간입니다. '

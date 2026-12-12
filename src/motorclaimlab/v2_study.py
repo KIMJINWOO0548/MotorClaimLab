@@ -444,9 +444,12 @@ def run_study(input_path: Path, config_path: Path, output_dir: Path) -> dict:
             "provenance": provenance,
             "limitations": [LIMITATION],
         }
-        write_json(output_dir / "decision-results.json", results)
-        render_study(results, output_dir)
-        write_json(
+        intended = {
+            "policy-selection.json": selection_bytes,
+            "decision-results.json": write_json(output_dir / "decision-results.json", results),
+            **render_study(results, output_dir),
+        }
+        intended["execution.json"] = write_json(
             execution_path,
             {
                 **execution,
@@ -468,6 +471,7 @@ def run_study(input_path: Path, config_path: Path, output_dir: Path) -> dict:
                 "splits": splits,
             },
             ARTIFACTS,
+            intended=intended,
         )
         return results
     except Exception as error:

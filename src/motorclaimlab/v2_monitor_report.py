@@ -17,7 +17,7 @@ _REASONS = {
     "INVALID_WINDOW": "합성 스냅샷과 관측 시각, 라벨, 피처 형식을 확인하세요.",
     "INVALID_HISTORY": "채택한 감시 창의 완료 파일과 보관한 해시를 대조하세요.",
     "INVALID_TIMELINE": "모델 버전, 창 순서와 경계, 과거 계약과의 중복을 확인하세요.",
-    "OVERLAPPING_IDENTITIES": "앞선 창과 관측 키 또는 계약 그룹이 겹치는지 확인하세요.",
+    "OVERLAPPING_IDENTITIES": "앞선 창과 관측 키, 계약 그룹 또는 계약 번호가 겹치는지 확인하세요.",
     "HISTORY_CONFLICT": "이력이 등록부와 다릅니다. 최근 정정과 채택한 창 순서를 대조하세요.",
     "IMMATURE_LABELS": "미성숙 행이 있어 성능을 평가하지 않았습니다. 입력 변화는 별도로 봅니다.",
     "LOW_SUPPORT": "각 창에 1,000행, 빈도는 200 노출년, 심도는 각 클래스 50건 이상이 필요합니다.",
@@ -34,6 +34,9 @@ def _performance_lines(record):
     frequency = record["track"] == "temporal_frequency"
     metric = "노출 가중 포아송 편차" if frequency else "1,000건당 가정 비용"
     yield f"{metric} · {data['signal']} · 성능 기준 {data['reference_rows']:,}행"
+    if not frequency:
+        scenario = record["scenario"]
+        yield f"검증에서 고정한 시나리오 {scenario['id']} · 비용 단위 {scenario['cost_unit']}"
     if data.get("reason"):
         yield _REASONS[data["reason"]]
     if "reference" in data:
@@ -109,11 +112,17 @@ def render_monitor(record):
             f"성숙 {record['mature_rows']:,} / 전체 {record['rows']:,}행"
             + (f" · {_num(record['exposure'])} 노출년" if record["exposure"] is not None else "")
         )
-        alerts = record["input_alerts"]
-        intro.append(
-            (f"입력 경보 {', '.join(alerts)} · " if alerts else "")
-            + f"연속 성능 저하 {record['breach_count']}회"
-        )
+        inputs, alerts = record["inputs"], record["input_alerts"]
+        if alerts:
+            intro.append(f"입력 경보 · {', '.join(alerts)}")
+        elif "score" in inputs and all(item["signal"] == "PASS" for item in inputs.values()):
+            intro.append(f"입력 {len(inputs) - 1}개와 점수 분포는 경보 기준 이내입니다.")
+        else:
+            intro.append("일부 분포의 표본이 부족해 변화 판정을 보류했습니다.")
+        count = record["breach_count"]
+        if count:
+            streak = f"{count}회 연속 " if count > 1 else ""
+            intro.append(f"성숙한 자료에서 성능 저하가 {streak}확인됐습니다.")
         if record["request_id"]:
             intro.append(
                 "재학습 요청을 새로 등록했습니다."
@@ -126,7 +135,10 @@ def render_monitor(record):
                 "performance",
                 "성능 변화",
                 "".join(f"<p>{escape(x)}</p>" for x in lines),
-                "\n\n".join(lines),
+                "\n\n".join(
+                    escape(line).translate(str.maketrans({c: "\\" + c for c in "\\[]|`"}))
+                    for line in lines
+                ),
             )
         )
         sections.append(("drift", "입력과 점수 변화", *_input_table(record)))

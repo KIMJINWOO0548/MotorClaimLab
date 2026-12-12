@@ -15,8 +15,9 @@ import pandas as pd
 from motorclaimlab.__main__ import main as cli
 from motorclaimlab.data import SEED, sha256_file
 from motorclaimlab.models import COVARIATES
+from motorclaimlab.monitoring import _history_bundle
 from motorclaimlab.saved_contract import load_saved
-from motorclaimlab.v2_bundle import write_json
+from motorclaimlab.v2_bundle import load_bundle, write_json
 
 TRACK = "claim_severity"
 DURATION = timedelta(days=40)
@@ -138,6 +139,22 @@ def _generate(root):
         },
     )
     study = _run(root, "study", "study-v2", input="initial.json", config="config.json")
+    verified = load_bundle(root / "study", "temporal-study-v2")
+    if verified.manifest_digest != study["manifest_sha256"]:
+        raise ValueError("Study changed before the walkthrough")
+    results = load_saved(verified.artifacts["decision-results.json"])
+    locked = {
+        row["partition"]: row
+        for row in results["comparisons"]
+        if row["strategy"] == "cost_optimal"
+        and row["model"] == results["selected_model"]
+        and row["scenario"] == results["scenarios"][0]["id"]
+    }
+    study["reviews"] = {
+        "validation": locked["validation"]["evaluation"]["review_count"],
+        "test": locked["test"]["evaluation"]["review_count"],
+        "limit": locked["test"]["max_reviews"],
+    }
     write_json(
         root / "cases.json",
         {
@@ -172,7 +189,8 @@ def _generate(root):
             history=f"history-{i}.json",
             registry="requests.sqlite",
         )
-        record = load_saved((root / name / "monitor.json").read_bytes())
+        verified_window = _history_bundle(root / name, entry["manifest_sha256"])
+        record = load_saved(verified_window.artifacts["monitor.json"])
         if record["status"] != status or record["breach_count"] != i:
             raise RuntimeError(f"Unexpected gate state for {name}")
         perf = record["performance"]

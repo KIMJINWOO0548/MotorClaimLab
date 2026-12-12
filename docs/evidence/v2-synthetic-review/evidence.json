@@ -1,0 +1,20 @@
+{
+  "artifact_sha256": {
+    "costs.png": "edcdd8228dff973df607159ef48983b364c8630d5993bf3ddf2324e6cb9fbbce",
+    "report.html": "fee474e3f0b9afaec6418afc40082db7e067ff636556406af0f34aa929b44403"
+  },
+  "capture": "Chrome at 1260x800 CSS pixels, DPR 1, offline study/report.html",
+  "code_sha256": "f97ec57710a9ab3a5e9fd0875609243a8550981584ea75979c3e24c575674d9f",
+  "command": "python scripts/demo_v2.py --output reports/runs/walkthrough",
+  "config_sha256": "a521a202c452f44a731689de5ddf8ccbf42f85d58a5a74bccce52876f5efc1a4",
+  "decision_digest": "26d1d1049421b4f1ce1de706bc9e6b7e181c1661c76259f093105edf4b08f3bc",
+  "limitations": [
+    "No individual observations, labels or fitted models distributed.",
+    "Synthetic scenario units only. No measured savings or deployment."
+  ],
+  "script_sha256": "a669ad108a8121393abfe5759747e432b4a9f2f65b18cbad24f418032cf75e22",
+  "seed": 20261101,
+  "source": "synthetic",
+  "source_sha256": "11dbbafd892c51dced89a19db9f2ebb5842e8f09d98028733de2259961168ae5",
+  "track": "claim_severity"
+}

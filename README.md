@@ -15,6 +15,10 @@ Start-Process reports/runs/demo/index.html
 
 첫 화면에서 조사 규칙과 비용을 비교하고, 두 건의 설명과 점별 95% 구간을 확인한 다음 세 기간의 감시 결과를 따라갑니다. 마지막 두 기간에는 고액 청구 발생 관계를 의도적으로 바꿨습니다. 재학습 요청 한 건을 로컬에 등록하는 데서 실습이 끝납니다. 후보 학습이나 승격은 실행하지 않습니다.
 
+검증에서 선택한 규칙은 299건을 조사했습니다. 같은 규칙으로 테스트에서는 314건이 조사 대상이 되어 한도 300건을 초과했습니다. 아래 [합성 비용 보고서](docs/evidence/v2-synthetic-review/report.html)를 내려받아 브라우저에서 열 수 있습니다. [생성 조건과 SHA-256](docs/evidence/v2-synthetic-review/evidence.json)도 함께 제공합니다.
+
+![합성 청구 1,000건의 가정 비용과 조사 한도 비교. 검증에서 고른 규칙은 테스트에서 한도를 14건 초과했습니다.](docs/evidence/v2-synthetic-review/costs.png)
+
 | 경로 | 자료와 해석 | 확인할 결과 |
 | --- | --- | --- |
 | `policy_proxy` | 실현 노출기간 중 계약의 청구 발생 여부 | 검증에서 고정한 임계치와 테스트 100 노출년당 가정 비용 |
@@ -59,6 +63,11 @@ Windows PowerShell, 저장소 루트 기준입니다. 별도 계정·API 키·�
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements-dev.lock
 .\.venv\Scripts\python.exe -m pip install --no-deps --no-build-isolation -e .
+```
+
+합성 실습은 여기까지 준비한 뒤 [실습 명령](#합성-자료로-검증-흐름-따라가기)을 사용합니다. 원본 프랑스 빈도 연구를 재현할 때만 다음 명령으로 자료를 내려받습니다.
+
+```powershell
 .\.venv\Scripts\python.exe -m motorclaimlab fetch --output data/raw
 .\.venv\Scripts\python.exe -m motorclaimlab run --input data/raw/freMTPL2freq.arff --output reports/runs/my-study
 ```
@@ -161,7 +170,7 @@ OpenML 원본 **678,013행·12열**, 청구 **36,102건**, 노출 합계 **358,4
 
 `check_evidence.py`는 Git 체크아웃에서 실행하며 실제 Git blob과 공개 증거의 SHA-256을 대조합니다. 이 검사는 바이트 일치만 확인하며 자료 권리·저자·과학적 타당성을 인증하지 않습니다.
 
-`check_presentation.py`는 보존된 v3.1 표현의 동결 입력·산출물을 현재 Git blob과, renderer 소스는 명시한 당시 커밋과 대조합니다. `--renderer-ref`를 생략하면 현재 소스를 엄격히 대조하므로 v3.2 소스와 기존 v3.1 manifest의 조합은 실패합니다. 전체 Git 이력이 필요하며 검사기는 자동 fetch를 하지 않습니다. 현재 renderer 3.2의 표본 노출 표시와 별도 manifest 검증은 [SAMPLED_POPULATION_VALIDATION.md](docs/SAMPLED_POPULATION_VALIDATION.md)에 기록합니다. [표현 개선 설계](docs/PRESENTATION_V3.md)와 [읽기 동선의 보완](docs/AUDIT_CLOSURE_V3_1.md)은 기존 실험의 모델 선택·평가와 구분됩니다. 이전 v2·v3·v3.1 산출물과 manifest는 보존합니다.
+`check_presentation.py`는 보존된 v3.1 표현의 동결 입력·산출물을 현재 Git blob과, renderer 소스는 명시한 당시 커밋과 대조합니다. `--renderer-ref`를 생략하면 현재 소스를 엄격히 대조하므로 v3.2 소스와 기존 v3.1 manifest의 조합은 실패합니다. 전체 Git 이력이 필요하며 검사기는 자동 fetch를 하지 않습니다. 이전 renderer 3.2의 표본 노출 표시와 별도 manifest 검증은 [SAMPLED_POPULATION_VALIDATION.md](docs/SAMPLED_POPULATION_VALIDATION.md)에 기록합니다. [표현 개선 설계](docs/PRESENTATION_V3.md)와 [읽기 동선의 보완](docs/AUDIT_CLOSURE_V3_1.md)은 기존 실험의 모델 선택·평가와 구분됩니다. 이전 v2·v3·v3.1 산출물과 manifest는 보존합니다.
 
 ## 연구 경계
 

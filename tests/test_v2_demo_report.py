@@ -71,3 +71,14 @@ def test_demo_index_refuses_misdirected_link_or_false_gate_claim(tmp_path):
         with pytest.raises(ValueError):
             render_index(tmp_path, summary)
         assert not (tmp_path / "index.html").exists()
+
+
+def test_index_surfaces_a_held_out_review_breach_even_when_first_monitor_passes(tmp_path):
+    from motorclaimlab.v2_demo_report import render_index
+
+    summary = _summary()
+    summary["study"]["reviews"] = {"validation": 12, "test": 19, "limit": 15}
+    render_index(tmp_path, summary)
+    first = (tmp_path / "index.html").read_text(encoding="utf-8").split('id="trend"')[0]
+    for label in ("검증 12건", "테스트 19건", "한도 15건", "4건 초과"):
+        assert label in first
