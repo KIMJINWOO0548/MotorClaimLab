@@ -79,12 +79,15 @@ def _label(value) -> bool:
     )
 
 
-def _config(path: Path) -> tuple[StudyConfig, str]:
+def _read_config(path: Path) -> tuple[dict, str]:
     with path.open("rb") as stream:
         content = stream.read(MAX_CONFIG_BYTES + 1)
     if len(content) > MAX_CONFIG_BYTES:
         raise ValueError("v2 config exceeds the size limit")
-    config = load_saved(content)
+    return load_saved(content), sha256(content)
+
+
+def _parse_config(config: dict) -> StudyConfig:
     required = {"schema_version", "track", "seed", "scenarios", "capacity"}
     if not required <= config.keys() or config.keys() - required - {"bootstrap_draws"}:
         raise ValueError("Invalid v2 config fields")
@@ -123,7 +126,7 @@ def _config(path: Path) -> tuple[StudyConfig, str]:
             raise ValueError("Duplicate v2 cost scenario ID")
         names.add(row["id"])
         parsed.append(Scenario(row["id"], row["cost_unit"], CostMatrix(*(row[k] for k in keys))))
-    return StudyConfig(seed, tuple(parsed), capacity, draws), sha256(content)
+    return StudyConfig(seed, tuple(parsed), capacity, draws)
 
 
 def _split_identity(frame) -> dict:
@@ -322,7 +325,14 @@ def _lockfile() -> str | None:
 def run_study(input_path: Path, config_path: Path, output_dir: Path) -> dict:
     """Run an opt-in policy proxy study and publish the completed aggregate bundle."""
     input_path, config_path, output_dir = map(Path, (input_path, config_path, output_dir))
-    config, config_sha = _config(config_path)
+    raw_config, config_sha = _read_config(config_path)
+    if raw_config.get("track") in ("temporal_frequency", "claim_severity"):
+        from .v2_temporal import run_temporal_study
+
+        return run_temporal_study(
+            input_path, config_path, output_dir, expected_config_sha256=config_sha
+        )
+    config = _parse_config(raw_config)
     absolute_output = Path(abspath(output_dir))
     if absolute_output.resolve() != absolute_output:
         raise ValueError("Invalid v2 output path with a redirected component")

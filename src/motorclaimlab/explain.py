@@ -13,7 +13,8 @@ import pandas as pd
 from scipy.sparse import issparse
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.exceptions import ConvergenceWarning
-from sklearn.linear_model import PoissonRegressor
+from sklearn.linear_model import LogisticRegression, PoissonRegressor
+from sklearn.pipeline import Pipeline
 from threadpoolctl import threadpool_limits
 
 from .data import _policy_hash
@@ -69,6 +70,18 @@ class PointExplanation:
     other_contribution: float
     reconstruction_error: float
     structural_zero: bool
+
+
+@dataclass(frozen=True)
+class SeverityPoint:
+    base_logit: float
+    logit: float
+    probability: float
+    contributions: dict[str, float]
+    top_contributions: tuple[FeatureContribution, ...]
+    other_contribution: float
+    reconstruction_error: float
+    structural_zero: bool = False
 
 
 @dataclass(frozen=True)
@@ -135,16 +148,28 @@ def _normalized_weights(weights: np.ndarray, length: int) -> np.ndarray:
     return weights.astype(np.float64) / total
 
 
-def build_reference(train: pd.DataFrame, seed: int) -> ExplanationReference:
-    """Freeze a hash-selected, exposure-weighted background and full training support."""
+def build_reference(train: pd.DataFrame, seed: int, *, severity=False) -> ExplanationReference:
+    """Freeze training support and a background weighted by exposure or by claim."""
     seed = _seed(seed)
-    ids = _training_ids(train)
     features = _features(train)
-    exposure = _exposure(train)
+    if severity:
+        if train.empty or not train["observation_id"].is_unique:
+            raise ValueError("Claim reference requires unique observation keys")
+        ids = train["observation_id"].tolist()
+        exposure = np.ones(len(train))
+    else:
+        ids = _training_ids(train).tolist()
+        exposure = _exposure(train)
+
+    def rank(i):
+        if severity:
+            return sha256(f"v1:claim-reference:{seed}:{ids[i]}".encode()).digest(), ids[i]
+        return _policy_hash(ids[i], seed, "v2-explanation-reference"), ids[i]
+
     indices = nsmallest(
         MAX_REFERENCE_ROWS,
         range(len(train)),
-        key=lambda i: (_policy_hash(int(ids[i]), seed, "v2-explanation-reference"), int(ids[i])),
+        key=rank,
     )
     background = features.iloc[indices].reset_index(drop=True)
     weights = _normalized_weights(exposure[indices], len(background))
@@ -153,7 +178,7 @@ def build_reference(train: pd.DataFrame, seed: int) -> ExplanationReference:
     payload = {
         "version": 1,
         "seed": seed,
-        "row_keys": [int(ids[index]) for index in indices],
+        "row_keys": [ids[index] for index in indices],
         "features": background.to_dict(orient="split"),
         "weights": weights.tolist(),
         "categorical_levels": categorical,
@@ -172,16 +197,14 @@ def _single_case(row: pd.DataFrame) -> pd.DataFrame:
 
 
 def _glm_contributions(
-    model: FrequencyModel, point: pd.DataFrame, background: pd.DataFrame, weights: np.ndarray
+    preprocessor, coefficients, intercept, point, background, weights
 ) -> tuple[float, dict[str, float]]:
-    preprocessor = model.preprocessor
     encoded = preprocessor.transform(pd.concat([point, background], ignore_index=True))
     if issparse(encoded):
         encoded = encoded.toarray()
     center = weights @ encoded[1:]
-    coefficients = model.estimator.coef_
     components = coefficients * (encoded[0] - center)
-    base = float(model.estimator.intercept_ + coefficients @ center)
+    base = float(intercept + coefficients @ center)
 
     grouped = {}
     categorical = preprocessor.named_transformers_["categorical"]
@@ -234,33 +257,57 @@ def _hgb_contributions(
 
 
 def _explain(
-    model: MeanFrequency | FrequencyModel,
+    model: MeanFrequency | FrequencyModel | Pipeline,
     point: pd.DataFrame,
-    exposure: np.ndarray,
+    exposure: np.ndarray | None,
     background: pd.DataFrame,
     weights: np.ndarray,
-) -> PointExplanation:
+) -> PointExplanation | SeverityPoint:
     structural_zero = isinstance(model, MeanFrequency)
-    rates = model.predict(point)
-    log_rate = float(np.log(rates[0]))
-    if structural_zero:
-        base, contributions = log_rate, dict.fromkeys(COVARIATES, 0.0)
-    elif isinstance(model.estimator, PoissonRegressor):
-        base, contributions = _glm_contributions(model, point, background, weights)
-    elif isinstance(model.estimator, HistGradientBoostingRegressor):
-        base, contributions = _hgb_contributions(model, point, background, weights)
+    if isinstance(model, Pipeline):
+        estimator = model.named_steps.get("model")
+        if (
+            not isinstance(estimator, LogisticRegression)
+            or "preprocess" not in model.named_steps
+            or not np.array_equal(estimator.classes_, [0, 1])
+        ):
+            raise ValueError("Unsupported severity model for explanation")
+        # Obtain the logit before conversion: an extreme probability may round to 0 or 1.
+        raw = float(model.decision_function(point)[0])
+        probability = float(model.predict_proba(point)[0, 1])
+        base, contributions = _glm_contributions(
+            model.named_steps["preprocess"],
+            estimator.coef_[0],
+            estimator.intercept_[0],
+            point,
+            background,
+            weights,
+        )
     else:
-        raise ValueError("Unsupported frequency model for explanation")
-
-    error = abs(fsum((base, *contributions.values())) - log_rate)
+        rates = model.predict(point)
+        raw = float(np.log(rates[0]))
+        probability = float(proxy_probability(rates, exposure)[0])
+        if structural_zero:
+            base, contributions = raw, dict.fromkeys(COVARIATES, 0.0)
+        elif isinstance(model.estimator, PoissonRegressor):
+            base, contributions = _glm_contributions(
+                model.preprocessor,
+                model.estimator.coef_,
+                model.estimator.intercept_,
+                point,
+                background,
+                weights,
+            )
+        elif isinstance(model.estimator, HistGradientBoostingRegressor):
+            base, contributions = _hgb_contributions(model, point, background, weights)
+        else:
+            raise ValueError("Unsupported frequency model for explanation")
+    error = abs(fsum((base, *contributions.values())) - raw)
     if not np.isfinite(error):
         raise ValueError("Feature contributions produced a nonfinite reconstruction error")
     ranked = sorted(contributions, key=lambda name: -abs(contributions[name]))
-    return PointExplanation(
-        base_log_rate=base,
-        log_rate=log_rate,
-        annual_frequency=float(rates[0]),
-        probability=float(proxy_probability(rates, exposure)[0]),
+    common = dict(
+        probability=probability,
         contributions=contributions,
         top_contributions=tuple(
             FeatureContribution(name, contributions[name]) for name in ranked[:3]
@@ -269,23 +316,28 @@ def _explain(
         reconstruction_error=error,
         structural_zero=structural_zero,
     )
+    if isinstance(model, Pipeline):
+        return SeverityPoint(base_logit=base, logit=raw, **common)
+    return PointExplanation(
+        base_log_rate=base, log_rate=raw, annual_frequency=float(rates[0]), **common
+    )
 
 
 def explain_point(
-    model: MeanFrequency | FrequencyModel,
+    model: MeanFrequency | FrequencyModel | Pipeline,
     row: pd.DataFrame,
     background: pd.DataFrame,
     weights: np.ndarray,
-) -> PointExplanation:
-    """Explain a frequency score on the log-rate scale and show its occurrence score."""
-    if not isinstance(model, (MeanFrequency, FrequencyModel)):
+) -> PointExplanation | SeverityPoint:
+    """Explain frequency on the log-rate scale or a high-loss classifier on the logit scale."""
+    if not isinstance(model, (MeanFrequency, FrequencyModel, Pipeline)):
         raise ValueError("Unsupported frequency model for explanation")
     if not 1 <= len(background) <= MAX_REFERENCE_ROWS:
         raise ValueError("Point explanation requires 1 to 64 reference rows")
     return _explain(
         model,
         _single_case(row),
-        _exposure(row),
+        None if isinstance(model, Pipeline) else _exposure(row),
         _features(background),
         _normalized_weights(weights, len(background)),
     )
@@ -297,7 +349,7 @@ def _interval(values: list[float]) -> Interval | None:
 
 
 def _summarize_draws(
-    points: list[PointExplanation], draws: int, units: int, seed: int
+    points: list[PointExplanation | SeverityPoint], draws: int, units: int, seed: int
 ) -> CaseIntervals:
     valid = len(points)
     intervals = dict.fromkeys(COVARIATES)
@@ -313,7 +365,12 @@ def _summarize_draws(
     reasons = dict.fromkeys(COVARIATES, reason)
     if reason is None:
         probability = _interval([point.probability for point in points])
-        log_rate = _interval([point.log_rate for point in points])
+        log_rate = _interval(
+            [
+                point.logit if isinstance(point, SeverityPoint) else point.log_rate
+                for point in points
+            ]
+        )
         reason = None if probability is not None else "DEGENERATE_DISTRIBUTION"
         if all(point.structural_zero for point in points):
             reasons = dict.fromkeys(COVARIATES, "STRUCTURAL_ZERO")
@@ -353,29 +410,40 @@ def bootstrap_intervals(
     train: pd.DataFrame,
     cases: pd.DataFrame,
     reference: ExplanationReference,
-    fit: Callable[[pd.DataFrame], MeanFrequency | FrequencyModel],
+    fit: Callable[[pd.DataFrame], MeanFrequency | FrequencyModel | Pipeline],
     *,
     draws: int = DEFAULT_DRAWS,
     seed: int,
+    blocks: tuple[np.ndarray, ...] | None = None,
+    severity: bool = False,
 ) -> list[CaseIntervals]:
-    """Refit from resampled training policies and reuse every fit for all fixed cases."""
+    """Refit on whole training policies or calendar blocks. Reuse fits across cases."""
     seed = _seed(seed)
     if not isinstance(draws, Integral) or isinstance(draws, bool) or draws < 1:
         raise ValueError("Refit draws must be a positive integer")
     draws = int(draws)
     if not 1 <= len(cases) <= MAX_CASES:
         raise ValueError("Refit intervals require 1 to 5 cases")
-    ids = _training_ids(train)
-    units = len(ids)
+    if blocks is None:
+        ids = _training_ids(train)
+        ordered_train = train.iloc[np.argsort(ids)]
+        units = len(ids)
+    else:
+        units = len(blocks)
+        if units and not np.array_equal(np.sort(np.concatenate(blocks)), np.arange(len(train))):
+            raise ValueError("Calendar blocks must partition training observations")
+        ordered_train = train
     points = [[] for _ in range(len(cases))]
     if units >= MIN_RESAMPLING_UNITS:
-        ordered_train = train.iloc[np.argsort(ids)]
         case_features = _features(cases)
-        exposure = _exposure(cases)
+        exposure = None if severity else _exposure(cases)
         rng = np.random.Generator(np.random.PCG64(seed))
         with threadpool_limits(limits=2):
             for _ in range(draws):
-                sample = ordered_train.iloc[rng.integers(units, size=units)].reset_index(drop=True)
+                index = rng.integers(units, size=units)
+                if blocks is not None:
+                    index = np.concatenate([blocks[i] for i in index])
+                sample = ordered_train.iloc[index].reset_index(drop=True)
                 try:
                     model = fit(sample)
                 except _FIT_FAILURES:
@@ -385,7 +453,7 @@ def bootstrap_intervals(
                         result = _explain(
                             model,
                             case_features.iloc[[i]],
-                            exposure[i : i + 1],
+                            None if severity else exposure[i : i + 1],
                             reference.background,
                             reference.weights,
                         )

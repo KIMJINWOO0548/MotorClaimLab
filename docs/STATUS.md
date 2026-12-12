@@ -1,5 +1,14 @@
 # Status
 
+## v2 합성 시간순 연구와 검토 화면
+
+현재 브랜치는 검증 잠금, 로컬 건별 설명, 합성 시간순 빈도 및 고액 청구 분류, 감시와 재학습 요청 등록까지 연결한다. [실습과 해석 기준](V2_REVIEW_WORKFLOW.md)에서 입력과 결과의 구분을 확인할 수 있다. 요청을 소비하는 승인·후보 학습·승격·롤백은 후속 작업이다. 기존 프랑스 자료의 지표는 다시 추정하지 않았다.
+
+- 합성 고액 청구 예제를 실행했다. 검증 조사량은 299건, 테스트 조사량은 314건으로 300건 한도를 초과했다. 테스트를 본 후 규칙을 바꾸지 않았다. 두 건의 설명은 각각 학습 달력 블록 40개로 재적합 200회가 유효했다.
+- 기준과 비교한 세 기간의 1,000건당 가정 비용 차이는 +12, +1,221, +3,594였다. 첫 구간은 0을 포함했다. 이후 두 번의 성능 저하가 검토와 요청 등록으로 이어졌다. 합성 생성 규칙으로 만든 상황이며 실제 보험 효과의 근거로 쓸 수 없다.
+- Chrome 320px에서 실습 목차, 연구 비용, 건별 설명, 마지막 감시 화면 본문의 가로 넘침이 없었다. 키보드로 연구 목차에서 모델·보정 표를 펼치고 스크롤 영역에 진입했다. 표 자체의 좌우 이동이 필요한 경우가 있다. 전체 접근성 인증이나 외부 사용자 평가를 수행하지 않았다.
+- 로컬 Ruff 검사와 포맷, 원본 증거 10개와 v3.1 표현 검증, wheel·소스 배포물의 로컬 데이터 제외 검사를 통과했다. 아래 과거 실행의 테스트 수와 CI 결과는 당시 버전에만 적용한다.
+
 ## Exposure and source provenance — 2026-11-16 KST
 
 The separate improvement branch covers MC1–MC4 with exposure-specific totals, source capture bound to the model's parsed input, validated saved run/selection pairs, and bootstrap abstention. The Windows synthetic suite passed 257 tests. The frozen benchmark and existing browser artifacts were retained. See [the criterion mapping and verification](EXPOSURE_PROVENANCE_20261116.md) for exact coverage and limits.

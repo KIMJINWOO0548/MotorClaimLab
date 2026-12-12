@@ -1,6 +1,7 @@
 """Replay a sealed frequency study and publish local case explanations."""
 
 import hashlib
+import hmac
 import math
 import secrets
 from dataclasses import asdict
@@ -34,6 +35,8 @@ from .v2_study import _decision_input, _occurrence, _split_identity
 
 # Source footprint of a095c41, the published weighted-frequency study before explain-v2.
 _FIRST_STUDY_CODE = "e955c7f858e583f86b790ecfedae302bff29a6980c6f3c8201488b0288ec88c0"
+# 4f3a7b0 used the same frozen frequency protocol, before adding temporal research.
+_CASE_STUDY_CODE = "faa6f582632727a8bfbe39023829b3db8ff9d6e5c88f5628bd23f0e9a47ff0a4"
 _FIT_PACKAGES = ("numpy", "pandas", "scipy", "scikit-learn", "threadpoolctl")
 _CASE_LIMIT = 5
 _REQUEST_LIMIT = 16_384
@@ -64,20 +67,30 @@ def _workspace_key(root: Path) -> bytes:
     return content
 
 
-def _case_request(path: Path, study_digest: str) -> list[int]:
+def _case_request(path: Path, study_digest: str, *, temporal=False) -> list:
     with path.open("rb") as stream:
         content = stream.read(_REQUEST_LIMIT + 1)
     if len(content) > _REQUEST_LIMIT:
         raise ValueError("Case list exceeds the size limit")
     request = load_saved(content)
+    field = "observation_ids" if temporal else "policy_ids"
     if (
-        request.keys() != {"schema_version", "study_digest", "policy_ids"}
+        request.keys() != {"schema_version", "study_digest", field}
         or type(request["schema_version"]) is not int
         or request["schema_version"] != 1
         or request["study_digest"] != study_digest
     ):
         raise ValueError("Case list does not bind to the verified study")
-    ids = request["policy_ids"]
+    ids = request[field]
+    if temporal:
+        if (
+            not isinstance(ids, list)
+            or not 1 <= len(ids) <= _CASE_LIMIT
+            or not all(isinstance(i, str) and i.isprintable() and i.strip() == i and i for i in ids)
+            or len(set(ids)) != len(ids)
+        ):
+            raise ValueError("Supply one to five distinct observation keys")
+        return ids
     if (
         not isinstance(ids, list)
         or not 1 <= len(ids) <= _CASE_LIMIT
@@ -155,7 +168,7 @@ def _metrics_match(actual, saved) -> bool:
 
 
 def _verify_replay_environment(metadata: dict, current_code: str) -> dict:
-    if metadata["code_sha256"] not in {current_code, _FIRST_STUDY_CODE}:
+    if metadata["code_sha256"] not in {current_code, _FIRST_STUDY_CODE, _CASE_STUDY_CODE}:
         raise ValueError("Study code is incompatible with explanation replay. Run a new study.")
     environment = _study_environment()
     packages = metadata["environment"].get("packages", {})
@@ -204,6 +217,8 @@ def _explanations(points, intervals, cases, reference, policy, context):
             policy["kind"] == "THRESHOLD" and point.probability >= policy["threshold"]
         )
         point_record, uncertainty_record = asdict(point), asdict(uncertainty)
+        if context["track"] == "claim_severity":
+            uncertainty_record["logit_interval"] = uncertainty_record.pop("log_rate_interval")
         for contribution in point_record["top_contributions"]:
             feature = contribution["feature"]
             contribution["confidence_interval"] = uncertainty_record["contribution_intervals"][
@@ -225,7 +240,7 @@ def _explanations(points, intervals, cases, reference, policy, context):
             reasons.append("TOP_CONTRIBUTION_INTERVAL_UNAVAILABLE")
         yield {
             **context,
-            "exposure_years": float(row["Exposure"].iloc[0]),
+            **({"exposure_years": float(row["Exposure"].iloc[0])} if "Exposure" in row else {}),
             "point": point_record,
             "uncertainty": uncertainty_record,
             "recommended_for_review": recommended,
@@ -233,6 +248,86 @@ def _explanations(points, intervals, cases, reference, policy, context):
             "reasons": reasons,
             "outside_support_features": list(outside),
         }
+
+
+def _explain_temporal(study_dir, case_list, key_root, output, input_path, scenario_id, expected):
+    from .temporal import resampling_blocks
+    from .v2_temporal import fit_severity, replay_temporal_study
+
+    ids = _case_request(case_list, expected, temporal=True)
+    code_sha = code_fingerprint()
+    replay = replay_temporal_study(study_dir, input_path=input_path)
+    if replay.study_digest != expected:
+        raise ValueError("Temporal study changed during replay")
+    decision = replay.decision
+    model_name, seed = decision["selected_model"], decision["seed"]
+    scenario, policy = _locked_policy(decision, model_name, scenario_id)
+    memberships = {
+        key: name
+        for name, rows in replay.partitions.items()
+        for key in rows.loc[rows.observation_id.isin(ids), "observation_id"]
+    }
+    if set(ids) != memberships.keys():
+        raise ValueError("A requested observation is absent from the verified study windows")
+    severity = replay.track == "claim_severity"
+    frame = replay.snapshot.frame
+    columns = list(replay.snapshot.features)
+    if not severity:
+        columns.append("Exposure")
+    cases = frame.loc[frame.observation_id.isin(ids)].set_index("observation_id").loc[ids, columns]
+    train = replay.partitions["train"]
+    reference = build_reference(train, seed, severity=severity)
+    blocks = resampling_blocks(train, replay.windows.train)
+    bootstrap_seed = int.from_bytes(
+        hashlib.sha256(f"v1:{seed}:calendar-refit".encode()).digest()[:4], "big"
+    )
+
+    def refit(sample):
+        if severity:
+            return fit_severity(sample, replay.snapshot.features, replay.loss_threshold, seed)
+        return fit_model(sample, model_name, seed=seed)
+
+    with threadpool_limits(limits=2):
+        points = [
+            explain_point(replay.model, cases.iloc[[i]], reference.background, reference.weights)
+            for i in range(len(cases))
+        ]
+        intervals = bootstrap_intervals(
+            train,
+            cases,
+            reference,
+            refit,
+            draws=_DRAWS,
+            seed=bootstrap_seed,
+            blocks=blocks,
+            severity=severity,
+        )
+    manifest, _ = _file_snapshot(study_dir / "manifest.json")
+    if code_fingerprint() != code_sha or hashlib.sha256(manifest).hexdigest() != expected:
+        raise ValueError("Code or study changed during temporal explanation")
+    metadata = load_saved(manifest)["metadata"]
+    context = _explanation_context(
+        decision,
+        metadata,
+        expected,
+        replay.decision_digest,
+        replay.locked_at_utc,
+        scenario,
+        policy,
+        reference,
+        code_sha,
+        _verify_replay_environment(metadata, code_sha),
+    )
+    context["resampling"] = {
+        "unit": "occupied_utc_calendar_block",
+        "block_days": replay.windows.train.block_days,
+    }
+    if severity:
+        context["loss_threshold"] = replay.loss_threshold
+        context["currency"] = decision["severity"]["currency"]
+    return _publish_explanations(
+        key_root, output, ids, memberships, points, intervals, cases, reference, context
+    )
 
 
 def run_explain(
@@ -243,8 +338,19 @@ def run_explain(
     input_path: Path | None = None,
     scenario_id: str | None = None,
 ) -> dict:
-    """Explain only cases and a frozen policy from a verified frequency study."""
+    """Explain only cases and a frozen policy from a verified study."""
     key_root, output = _local_output(output_dir)
+    manifest_bytes, _ = _file_snapshot(Path(study_dir) / "manifest.json")
+    if load_saved(manifest_bytes).get("kind") == "temporal-study-v2":
+        return _explain_temporal(
+            Path(study_dir),
+            Path(case_list),
+            key_root,
+            output,
+            input_path,
+            scenario_id,
+            hashlib.sha256(manifest_bytes).hexdigest(),
+        )
     study = load_bundle(Path(study_dir))
     ids = _case_request(Path(case_list), study.manifest_digest)
     saved = load_saved(study.artifacts["policy-selection.json"])
@@ -311,20 +417,49 @@ def run_explain(
     if code_sha != code_fingerprint():
         raise ValueError("Code changed during explanation replay")
 
-    explanations, events = [], []
-    audit_key = _workspace_key(key_root)
-    context = {
-        "track": "policy_proxy",
+    context = _explanation_context(
+        decision,
+        metadata,
+        study.manifest_digest,
+        decision_digest,
+        saved.get("locked_at_utc"),
+        scenario,
+        policy,
+        reference,
+        code_sha,
+        environment,
+    )
+    return _publish_explanations(
+        key_root, output, ids, memberships, points, intervals, cases, reference, context
+    )
+
+
+def _explanation_context(
+    decision,
+    metadata,
+    study_digest,
+    decision_digest,
+    locked_at,
+    scenario,
+    policy,
+    reference,
+    code_sha,
+    environment,
+):
+    model_name = decision["selected_model"]
+    severity = decision["track"] == "claim_severity"
+    return {
+        "track": decision["track"],
         "model": model_name,
-        "seed": seed,
+        "seed": decision["seed"],
         "scenario": scenario,
-        "model_protocol": "weighted-frequency-v1",
+        "model_protocol": "severity-logit-v1" if severity else "weighted-frequency-v1",
         "policy": policy,
         "strategy": "cost_optimal",
-        "threshold_locked_at": saved.get("locked_at_utc"),
-        "study_digest": study.manifest_digest,
+        "threshold_locked_at": locked_at,
+        "study_digest": study_digest,
         "decision_digest": decision_digest,
-        "source_sha256": fingerprints["source_sha256"],
+        "source_sha256": metadata["source_sha256"],
         "study_code_sha256": metadata["code_sha256"],
         "replay_code_sha256": code_sha,
         "config_sha256": metadata["config_sha256"],
@@ -332,26 +467,41 @@ def run_explain(
         "train_input_sha256": decision["train"]["input_sha256"],
         "reference_digest": reference.reference_digest,
         "reference_rows": len(reference.background),
-        "score_scale": "log_annual_frequency",
-        "case_score": "poisson_occurrence_proxy",
+        "score_scale": "logit" if severity else "log_annual_frequency",
+        "case_score": "high_loss_probability" if severity else "poisson_occurrence_proxy",
         "interval_scope": "pointwise_95_percent_conditional_on_model_reference_and_policy",
         "attribution_method": {
+            "severity_logit": "grouped_logit_coefficients",
             "mean": "constant_weighted_frequency",
             "poisson_glm": "grouped_log_link_coefficients",
             "poisson_hgb": "exact_empirical_interventional_shapley",
         }[model_name],
     }
+
+
+def _publish_explanations(
+    key_root, output, ids, memberships, points, intervals, cases, reference, context
+):
+    study_digest = context["study_digest"]
+    decision_digest = context["decision_digest"]
+    policy = context["policy"]
+    explanations, events = [], []
+    audit_key = _workspace_key(key_root)
     occurred = datetime.now(UTC).isoformat()
     for policy_id, explanation in zip(
         ids, _explanations(points, intervals, cases, reference, policy, context), strict=True
     ):
-        ref = case_reference(audit_key, study.manifest_digest, policy_id)
+        if context["track"] == "policy_proxy":
+            ref = case_reference(audit_key, study_digest, policy_id)
+        else:
+            message = f"motorclaimlab:observation:v1:{study_digest}:{policy_id}".encode()
+            ref = hmac.digest(audit_key, message, "sha256").hex()
         explanation.update(case_ref=ref, partition=memberships[policy_id])
         events.append(
             build_case_event(
                 ref,
                 digest(explanation),
-                study_digest=study.manifest_digest,
+                study_digest=study_digest,
                 selection_digest=decision_digest,
                 occurred_at=occurred,
                 previous_event_hash=events[-1]["event_hash"] if events else None,
@@ -360,7 +510,7 @@ def run_explain(
         explanations.append(explanation)
     write_case_bundle(
         output,
-        {"study_digest": study.manifest_digest, "selection_digest": decision_digest},
+        {"study_digest": study_digest, "selection_digest": decision_digest},
         events,
         explanations,
     )
@@ -374,6 +524,7 @@ def _summary(output: Path) -> dict:
         "events": len(bundle.events),
         "manifest_digest": bundle.manifest_digest,
         "audit_head": bundle.head,
+        "report": str(output / "case-report.html"),
     }
 
 

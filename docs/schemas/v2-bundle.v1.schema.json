@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "MotorClaimLab v2 completed policy-proxy bundle manifest",
+  "title": "MotorClaimLab v2 completed study bundle manifest",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "kind", "state", "metadata", "artifacts"],
   "properties": {
     "schema_version": {"const": 1},
-    "kind": {"const": "study-v2"},
+    "kind": {"enum": ["study-v2", "temporal-study-v2"]},
     "state": {"const": "COMPLETE"},
     "metadata": {"$ref": "#/$defs/metadata"},
     "artifacts": {
@@ -17,11 +17,15 @@
         "policy-selection.json": {"$ref": "#/$defs/artifact"},
         "decision-results.json": {"$ref": "#/$defs/artifact"},
         "execution.json": {"$ref": "#/$defs/artifact"},
+        "reference.json": {"$ref": "#/$defs/artifact"},
         "report.md": {"$ref": "#/$defs/artifact"},
         "report.html": {"$ref": "#/$defs/artifact"}
       }
     }
   },
+  "if": {"properties": {"kind": {"const": "temporal-study-v2"}}},
+  "then": {"properties": {"artifacts": {"required": ["reference.json"]}}},
+  "else": {"properties": {"artifacts": {"not": {"required": ["reference.json"]}}}},
   "$defs": {
     "artifact": {
       "type": "object",

@@ -48,6 +48,11 @@ def main(argv=None) -> int:
     )
     for field in ("input", "config", "output"):
         study_v2.add_argument(f"--{field}", type=Path, required=True)
+    monitor = commands.add_parser(
+        "monitor-v2", help="Compare a new time window against a sealed temporal reference"
+    )
+    for field in ("reference", "window", "history", "registry", "output"):
+        monitor.add_argument(f"--{field}", type=Path, required=True)
     explain_v2 = commands.add_parser(
         "explain-v2", help="Replay a sealed study and write local case explanations"
     )
@@ -107,6 +112,33 @@ def main(argv=None) -> int:
                     indent=2,
                 )
             )
+        elif args.command == "monitor-v2":
+            from .monitoring import run_monitor
+
+            result = run_monitor(
+                args.reference,
+                args.window,
+                args.history,
+                args.registry,
+                args.output,
+                command=[
+                    sys.executable,
+                    "-m",
+                    "motorclaimlab",
+                    *(sys.argv[1:] if argv is None else argv),
+                ],
+            )
+            print(
+                json.dumps(
+                    {
+                        "status": result["status"],
+                        "decision_id": result["decision_id"],
+                        "report": str(args.output / "report.html"),
+                    },
+                    indent=2,
+                )
+            )
+            return result["exit_code"]
         elif args.command == "explain-v2":
             from .v2_explain import run_explain
 
@@ -153,6 +185,7 @@ def main(argv=None) -> int:
             "sensitivity": "Sensitivity could not write or complete the local report.",
             "training-stability": "Could not complete the local training-stability report.",
             "study-v2": "Could not complete the v2 study. Check input, config and new output path.",
+            "monitor-v2": "Could not monitor. Check the reference, window, history and registry.",
             "explain-v2": "Could not explain cases. Check the sealed study, source and case list.",
             "review-explanation-v2": "Could not record review. Check the parent digest and review.",
         }

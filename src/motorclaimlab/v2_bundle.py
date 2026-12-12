@@ -25,6 +25,7 @@ _ARTIFACTS = {
         )
     )
 }
+_ARTIFACTS["temporal-study-v2"] = _ARTIFACTS["study-v2"] | {"reference.json"}
 _MANIFEST_FIELDS = {"schema_version", "kind", "state", "metadata", "artifacts"}
 _REQUIRED_PROVENANCE_DIGESTS = ("source_sha256", "code_sha256", "config_sha256")
 _PROVENANCE_FIELDS = (*_REQUIRED_PROVENANCE_DIGESTS, "lockfile_sha256")
@@ -202,6 +203,12 @@ def _validate_artifacts(artifacts: dict[str, bytes], metadata: dict) -> None:
             raise ValueError(f"Bundle result provenance mismatch: {field}")
     if canonical_bytes(results.get("splits")) != canonical_bytes(metadata["splits"]):
         raise ValueError("Bundle result splits mismatch")
+    if "reference.json" in artifacts:
+        reference = _parse_json(artifacts["reference.json"], "reference.json")
+        if reference.get("decision_digest") != decision_digest or digest(reference) != results.get(
+            "reference_digest"
+        ):
+            raise ValueError("Temporal reference digest mismatch")
 
 
 def _artifact_info(content: bytes) -> dict:
@@ -232,9 +239,12 @@ def _validate_manifest(manifest: dict, kind: str, names: frozenset[str]) -> None
             raise ValueError(f"Invalid bundle artifact hash or size: {name}")
 
 
-def publish_manifest(run_dir: Path, metadata: dict, artifact_names: Iterable[str]) -> dict:
+def publish_manifest(
+    run_dir: Path, metadata: dict, artifact_names: Iterable[str], *, kind: str = "study-v2"
+) -> dict:
     """Publish the final completion record only after verifying the study artifacts."""
-    kind = "study-v2"
+    if kind not in _ARTIFACTS:
+        raise ValueError("Unsupported bundle kind")
     names = tuple(artifact_names)
     expected = _ARTIFACTS[kind]
     if len(names) != len(expected) or set(names) != expected:

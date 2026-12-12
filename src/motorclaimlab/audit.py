@@ -19,11 +19,13 @@ from .v2_bundle import (
     write_bytes,
     write_json,
 )
+from .v2_case_report import render_case_report
 
 _MANIFEST = "manifest.json"
 _EVENTS = "case-audit.jsonl"
 _EXPLANATIONS = "case-explanations.jsonl"
-_ARTIFACTS = {_EVENTS, _EXPLANATIONS}
+_REPORT = "case-report.html"
+_ARTIFACTS = {1: {_EVENTS, _EXPLANATIONS}, 2: {_EVENTS, _EXPLANATIONS, _REPORT}}
 _INITIAL_KIND = "explain-v2"
 _REVIEW_KIND = "review-explanation-v2"
 _MAX_CASES = 5
@@ -293,8 +295,9 @@ def _write_bundle(
         _EXPLANATIONS: _encode_lines(explanations, _MAX_CASES),
     }
     _validate_history(metadata, events, explanations)
+    contents[_REPORT] = render_case_report(explanations, events).encode("utf-8")
     manifest = {
-        "schema_version": 1,
+        "schema_version": 2,
         "kind": _INITIAL_KIND if parent is None else _REVIEW_KIND,
         "state": "COMPLETE",
         "metadata": metadata,
@@ -307,7 +310,7 @@ def _write_bundle(
     directory.mkdir(parents=True, exist_ok=False)
     for name, payload in contents.items():
         write_bytes(directory / name, payload)
-    before = _directory_snapshot(directory, _ARTIFACTS)
+    before = _directory_snapshot(directory, _ARTIFACTS[2])
     snapshots = {}
     for name, expected in contents.items():
         actual, snapshots[name] = _file_snapshot(directory / name)
@@ -357,7 +360,8 @@ def load_case_bundle(
 ) -> VerifiedCaseBundle:
     """Check exact artifacts and event bindings, with optional independent anchors."""
     directory = _local_path(directory, strict=True)
-    before = _directory_snapshot(directory, _ARTIFACTS | {_MANIFEST})
+    version = 2 if (directory / _REPORT).exists() else 1
+    before = _directory_snapshot(directory, _ARTIFACTS[version] | {_MANIFEST})
     payload, manifest_snapshot = _file_snapshot(directory / _MANIFEST)
     manifest_digest = sha256(payload)
     if expected_manifest_digest is not None and manifest_digest != expected_manifest_digest:
@@ -366,12 +370,12 @@ def load_case_bundle(
     if (
         set(manifest) != _MANIFEST_KEYS
         or type(manifest["schema_version"]) is not int
-        or manifest["schema_version"] != 1
+        or manifest["schema_version"] != version
         or manifest["state"] != "COMPLETE"
     ):
         raise ValueError("Invalid or incomplete case audit manifest")
     contents, snapshots = {}, {_MANIFEST: manifest_snapshot}
-    for name in sorted(_ARTIFACTS):
+    for name in sorted(_ARTIFACTS[version]):
         contents[name], snapshots[name] = _file_snapshot(directory / name)
     if manifest["artifacts"] != {name: _artifact_info(data) for name, data in contents.items()}:
         raise ValueError("Case audit artifact hash, size, or inventory mismatch")

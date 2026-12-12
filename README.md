@@ -1,14 +1,31 @@
 # MotorClaimLab
 
-2026-11-16 개선본은 학습 파일을 읽는 바이트와 해시를 결합하고, 새 저장 결과를 선택 기록과 대조합니다. 지표별 노출량 분모와 bootstrap 구간을 보류하는 조건은 [개선본 검증 기록](docs/EXPOSURE_PROVENANCE_20261116.md)에 정리했습니다.
-
-Renderer 3.4 adds a partition review index: net versus absolute group gaps, largest under/over differences, support shares and fail-closed saved-total reconciliation. [Read the new frozen-aggregate report](docs/evidence/presentation-v3-4/report.html) and [validation/measurement limits](docs/COMPETITIVE_DEPTH_20261106.md). Historical model results are unchanged.
-
 **자동차보험 청구 빈도를 분석하고 모델의 오차와 한계를 설명하는 재현 가능한 연구 프로젝트.**
 
 보험 가입 기간이 다른 계약을 공정하게 비교하면서, 단순 평균·포아송 회귀·부스팅 모델의 예측과 집단별 과소·과대예측을 평가합니다. 채용 포트폴리오를 위한 개인 프로젝트이며 KB손해보험 또는 다른 보험사의 의뢰·검증·운영 시스템이 아닙니다.
 
-현재 단계: **전체 678,013행의 동결 실험을 보존한 renderer 3.4**. 새 증분의 로컬 전체 **167개 테스트**와 lint/format이 통과했습니다. [명령·한계와 공개 제품 적용 근거](docs/COMPETITIVE_DEPTH_20261106.md)를 확인하세요. 이전 renderer 3.1의 [실제 Windows·Linux CI 3개 작업](https://github.com/KIMJINWOO0548/MotorClaimLab/actions/runs/41228214013)은 역사적 증거이며 새 증분의 원격 CI는 최종 작업 기록에서 구분합니다. 검증 분할에서 선택한 부스팅 모델의 테스트 포아송 편차가 평균 기준 모델 대비 **8.21% 낮았습니다**. 과거 프랑스 자료의 고정 분할 결과이며 업무 효과를 주장하지 않습니다.
+## 합성 자료로 검증 흐름 따라가기
+
+아래 [실행 환경](#실행)을 준비한 뒤 저장소 루트에서 실행하세요. 원자료 다운로드 없이 새 폴더에 예제를 만듭니다. 재실행할 때는 다른 이름을 사용하세요.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/demo_v2.py --output reports/runs/demo
+Start-Process reports/runs/demo/index.html
+```
+
+첫 화면에서 조사 규칙과 비용을 비교하고, 두 건의 설명과 점별 95% 구간을 확인한 다음 세 기간의 감시 결과를 따라갑니다. 마지막 두 기간에는 고액 청구 발생 관계를 의도적으로 바꿨습니다. 재학습 요청 한 건을 로컬에 등록하는 데서 실습이 끝납니다. 후보 학습이나 승격은 실행하지 않습니다.
+
+| 경로 | 자료와 해석 | 확인할 결과 |
+| --- | --- | --- |
+| `policy_proxy` | 실현 노출기간 중 계약의 청구 발생 여부 | 검증에서 고정한 임계치와 테스트 100 노출년당 가정 비용 |
+| `temporal_frequency` | 시각 및 라벨 가용 시점을 지정한 합성 계약 | 노출 가중 포아송 편차, 분포 변화, 달력 블록 구간 |
+| `claim_severity` | 합성 청구 접수 자료와 손해액 기준 | 원시 로짓 기여도, 1,000건당 가정 비용, 성능 저하 감시 |
+
+[화면과 검토 기준](docs/V2_REVIEW_WORKFLOW.md) · [시간순 실험과 감시 명령](#시간순-자료와-감시) · [v2 설계](docs/MOTORCLAIMLAB_V2_DESIGN.md) · [검증 상태](docs/STATUS.md)
+
+## 보존한 프랑스 빈도 실험
+
+과거 프랑스 자료 678,013행을 고정 분할한 실험에서 검증 분할로 선택한 부스팅 모델의 테스트 포아송 편차가 평균 기준 모델 대비 **8.21% 낮았습니다**. 이 자료에는 관측일과 손해액이 없습니다. [학습 입력과 해시의 검증 기록](docs/EXPOSURE_PROVENANCE_20261116.md)과 [표현 개선의 측정 범위](docs/COMPETITIVE_DEPTH_20261106.md)를 확인하세요.
 
 [현재 renderer 3.4 HTML](docs/evidence/presentation-v3-4/report.html)은 집단별로 관측 − 예측 청구 건수와 과소/과대예측 방향을 같은 행의 표본·노출량과 함께 보여 줍니다. 기존에 저장된 집계만 다시 표현했으며 새로운 모델 적합이나 평가를 하지 않았습니다. [별도 입력·소스·산출물 manifest](docs/evidence/presentation-v3-4/presentation.json)는 이전 버전의 원본을 덮어쓰지 않습니다.
 
@@ -80,6 +97,8 @@ py -3.12 -m venv .venv
 
 ### v2 건별 설명과 검토 이력
 
+설명과 검토 명령을 실행할 때마다 새 폴더의 `case-report.html`에서 상위 기여도, 불확실성, 수치 검산과 감사 이력을 열 수 있습니다. 기존 건별 번들도 읽을 수 있습니다. 검토 사유는 직접 입력한 텍스트가 보존됩니다. 식별 정보를 입력하거나 로컬 결과 폴더를 외부로 공유하지 마세요.
+
 완료한 `study-v2`의 manifest SHA-256과 해당 원천의 계약 ID 1~5개를 담은 JSON을 로컬에 저장합니다. 예시의 `12345`는 설명하려는 로컬 계약 키로 바꿉니다. 출력 경로는 새 `reports/runs/` 하위 디렉터리를 사용합니다.
 
 ```powershell
@@ -96,6 +115,29 @@ $cases = 'reports/runs/my-cases.json'
 원천 파일을 옮겼다면 `--input`으로 동일 바이트의 파일을 지정합니다. `--scenario`를 생략하면 봉인된 첫 비용 시나리오를 사용합니다. 설명은 검증 지표를 재현한 선택 모델과 그 시나리오의 잠긴 비용 최적 정책에 연결됩니다. `case-explanations.jsonl`에는 계약 순서대로 로그 빈도 상위 3개 기여도, 기타 합, 발생 점수, 건별 95% 구간과 `HUMAN_REVIEW` 사유가 기록됩니다. 200회 학습 계약 재표집에 기반하며, 구간은 고정한 모델 종류·참조·정책에서의 추정 변동을 나타냅니다. HGB의 정확한 Shapley 재적합 설명은 GLM·평균보다 오래 걸릴 수 있습니다.
 
 `case-audit.jsonl`과 manifest는 설명, 잠긴 결정, 사건의 해시를 연결합니다. 계약 ID 대신 작업 디렉터리의 로컬 키로 계산한 참조를 사용합니다. CLI가 출력한 manifest SHA-256을 별도 보관하면 검토 시 부모 증거를 대조할 수 있습니다. `review-explanation-v2 --audit DIR --parent-digest SHA256 --review PATH --output NEW_DIR`가 검토·정정을 새 번들로 작성합니다. 검토 JSON에는 `case_ref`, `explanation_digest`, `action` (`REVIEW` 또는 `CORRECTION`), `reviewer_role`, `approval_ref`, `reason`, `previous_decision` (첫 검토는 `null`), `decision`, `occurred_at` (UTC ISO 시각)을 넣습니다. 건별 파일과 키는 로컬 무시 경로에 보관합니다.
+
+### 시간순 자료와 감시
+
+위 실습의 `initial.json`은 CSV 해시, 관측 시점, 피처 목록과 합성 출처를 선언합니다. `config.json`에는 시드, 비용, 조사 한도, 학습·검증·성능 기준·테스트의 네 기간과 격리 일수를 기록합니다. 합성 고액 청구는 정산 기준, 통화, 금액 경계, 라벨 성숙 일수를 함께 고정합니다. 시각은 명시된 시간대에서 UTC로 변환해 시작을 포함하고 끝은 제외합니다. [생성 예제](scripts/demo_v2.py)와 [두 경로의 최소 입력 예제](tests/temporal_fixture.py)를 참고하세요.
+
+실습을 만든 뒤 첫 감시 창을 새 등록부로 재현할 수 있습니다.
+
+```powershell
+$d = 'reports/runs/demo'
+.\.venv\Scripts\python.exe -m motorclaimlab monitor-v2 --reference "$d/study" --window "$d/window-0.json" --history "$d/history-0.json" --registry "$d/replay.sqlite" --output "$d/replay-first"
+```
+
+감시 창에는 `start`, `end`, `snapshot`과 `schema_version: 1`이 필요합니다. 이력 파일은 `{"schema_version":1,"windows":[]}`에서 시작합니다. 이후 창에는 채택한 각 폴더의 상대 경로 `path`와 manifest SHA-256 `digest`를 시간순으로 추가합니다. 한 연구의 이력을 이어갈 때는 같은 등록부와 같은 기준 연구를 사용하세요. 정정 시에는 `replaces`에 원래 감시 manifest의 SHA-256을 지정합니다. 정정한 창 이후에는 새 이력으로 다시 평가합니다.
+
+| 종료 코드 | 의미와 다음 확인 |
+| --- | --- |
+| 0 | `PASS` · 해당 창의 기준을 충족함 |
+| 2 | `REVIEW`, `PERFORMANCE_PENDING`, `INSUFFICIENT` · 입력 경보, 성능 저하, 라벨 미성숙, 표본 부족 또는 이력 충돌을 보고서에서 확인 |
+| 3 | `RETRAIN_REQUESTED` · 연속 두 창에서 성능이 저하되어 요청을 등록하거나 기존 요청을 참조함 |
+| 4 | `BLOCKED_DATA` · 시간·자료·이력 검증 차단 사유를 확인 |
+| 1 | 실행 실패 · 경로와 파일을 확인. 잘못된 CLI 인수는 argparse가 별도로 2를 반환하므로 완료 manifest도 확인 |
+
+시간순 설명의 입력은 `policy_ids` 대신 문자열 배열 `observation_ids`를 사용합니다. 예제의 `cases.json`에서 번들 연결 방식을 확인할 수 있습니다. 점별 구간은 학습 창의 달력 블록을 재표집합니다. 감시는 첫 시나리오의 잠긴 규칙을 사용합니다. 입력 변화만으로 재학습 요청을 만들지 않습니다.
 
 ## 확인된 데이터 범위
 
@@ -115,7 +157,7 @@ OpenML 원본 **678,013행·12열**, 청구 **36,102건**, 노출 합계 **358,4
 .\.venv\Scripts\python.exe scripts/check_presentation.py --renderer-ref 6efb433791c012e273ef12a6a6fcb28dfd525b51
 ```
 
-자동 테스트는 직접 작성한 합성 자료로 실행하며 네트워크를 사용하지 않습니다. 실제 공개 자료 실험과 별도입니다. 브라우저 접근은 URL 정책으로 차단되어 실제 브라우저 접근성 검사는 미실행입니다. 다른 서버나 브라우저 경로로 우회하지 않았습니다.
+자동 테스트는 직접 작성한 합성 자료로 실행하며 네트워크를 사용하지 않습니다. 실제 공개 자료 실험과 브라우저 검증은 [실행별 검증 상태](docs/STATUS.md)에서 구분합니다.
 
 `check_evidence.py`는 Git 체크아웃에서 실행하며 실제 Git blob과 공개 증거의 SHA-256을 대조합니다. 이 검사는 바이트 일치만 확인하며 자료 권리·저자·과학적 타당성을 인증하지 않습니다.
 
