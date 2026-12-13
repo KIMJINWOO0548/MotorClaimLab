@@ -1,6 +1,8 @@
 * text=auto eol=lf
 *.png binary
 *.jpg binary
+*.gif binary
+*.mp4 binary
 # Preserve exact generated evidence bytes, including platform line endings.
 docs/evidence/** -text whitespace=cr-at-eol
 # Matplotlib SVG path data intentionally contains whitespace before newlines.

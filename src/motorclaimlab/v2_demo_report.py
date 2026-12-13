@@ -196,7 +196,7 @@ def _hero(windows):
         "measure", "비용 그래프 기준", [("total", "가정 비용"), ("change", "기준 대비")]
     )
     return (
-        '<section class="panel chart"><div class="row"><h2>청구 1,000건당 비용</h2>'
+        '<section class="panel chart"><div class="row"><h2>청구 1,000건당 가정 비용</h2>'
         f'{controls}</div><div class="primary"><div class="amount"><b>{series[-1]:,.6g}</b>'
         f"<span>기준 대비 {diff[-1]:+,.6g}</span></div>{_chart(series, False)}</div>"
         f'<div class="alt"><div class="amount"><b>{diff[-1]:+,.6g}</b>'
@@ -242,7 +242,7 @@ def _capacity(reviews):
         f'<div class="dial">{dial}<strong>{percent}'
         "</strong><small>테스트 조사량 / 한도</small></div>"
         f'<div class="volumes"><span>검증 {val:,}건</span>테스트 {test:,}건</div>'
-        '<p class="muted">검증 임계치 고정</p>'
+        '<p class="muted">검증에서 정한 임계치를 테스트에도 적용</p>'
         f'<div class="excess{"" if diff > 0 else " ok"}">'
         f"{_icon('alert' if diff > 0 else 'info')}{alert}</div></section>"
     )
@@ -289,13 +289,15 @@ def _history(windows, public):
         )
     return (
         '<section id="trend" class="panel sheet"><div class="row"><h2>기간별 감시</h2>'
-        '<span class="muted">기준 대비 비용 차이 · 95% 구간</span></div>'
+        f'<span class="muted">기준 기간의 비용 {windows[0]["reference_cost_per_1000_claims"]:,.6g}'
+        " 대비 차이와 95% 구간</span></div>"
         '<table><caption class="sr">합성 청구 1,000건당 가정 비용과 기준 대비 차이</caption>'
         "<thead><tr><th>감시 기간</th><th>가정 비용</th><th>기준 대비</th>"
         '<th class="interval" style="width:20%">차이와 구간'
         "</th><th>95% 구간</th><th>판정</th></tr></thead>"
         f'<tbody>{rows}</tbody></table><p class="muted">{_icon("info")}'
-        "두 기간 연속 성능 저하로 재학습을 요청했습니다. 모델은 변경되지 않았습니다.</p></section>"
+        "두 기간 연속 성능이 저하돼 재학습을 요청했습니다. "
+        "모델은 변경되지 않았습니다.</p></section>"
     )
 
 
@@ -345,9 +347,9 @@ def _policies(study):
     return (
         '<section id="policies" class="sheet panel"><div'
         f' class="row"><h2>조사 정책 비교</h2>{controls}</div>'
-        f'{body}<p class="muted">검증에서 선택한 비용 최적 정책을 강조했습니다. '
-        f"테스트 청구 1,000건 · 조사 한도 {limit:,}건 · 미탐"
-        " 10, 조사 1의 가정 비용을 적용합니다.</p></section>"
+        f'{body}<p class="muted">강조한 행은 검증에서 선택한 비용 최적 정책입니다. '
+        f"테스트 청구 1,000건 중 조사 한도는 {limit:,}건입니다. "
+        "조사 한 건에 1, 고액 청구를 놓친 한 건에 10의 비용을 가정합니다.</p></section>"
     )
 
 
@@ -381,9 +383,9 @@ def _drift(windows):
         )
     return (
         '<section id="drift" class="sheet panel"><div class="row"><h2>입력 분포 변화</h2>'
-        f'{controls}</div>{views}<p class="muted">학습 자료와 비교한 분포 변화입니다. '
-        "입력과 점수의 분포가 비슷해도 실제 결과와 예측 사이의"
-        " 차이는 커질 수 있습니다.</p></section>"
+        f'{controls}</div>{views}<p class="muted">각 기간의 입력과 모델 점수 분포를 '
+        "학습 자료와 비교합니다. "
+        "분포에 경보가 없어도 고액 청구를 놓치면 비용이 늘 수 있습니다.</p></section>"
     )
 
 
@@ -397,12 +399,11 @@ def _info(seed, public):
         '<section id="limits" class="sheet panel"><h2>연구 정보</h2>'
         '<p class="muted">합성 고액 청구 분류 실험입니다.'
         " 실제 손해액이나 절감 효과를 측정하지 않았습니다.</p>"
-        "<details><summary>비용과 성능 저하는 어떻게 읽나요?</summary>"
-        "<p>위 그래프의 기준은 별도 기준 기간의 가정 비용입니다."
-        " 95% 구간은 기준과 각 감시 기간의 비용 차이를 "
-        "달력 블록으로 재표집한 결과입니다. 비용 증가가 100"
-        " 이상이고 구간 하한이 0보다 크면 성능 저하로 봅니다. "
-        "검증 단계에서 고정한 여섯 규칙을 같은 테스트 자료에 적용했습니다.</p></details>"
+        "<details><summary>어떤 경우에 재학습을 요청하나요?</summary>"
+        "<p>각 감시 기간의 비용을 별도 기준 기간과 비교합니다. "
+        "비용 차이의 95% 구간은 달력 블록을 재표집해 구합니다. "
+        "비용이 100 이상 늘고 구간 하한이 0보다 크면 성능 저하로 봅니다. "
+        "첫 번째는 검토하고, 다음 기간에도 이어지면 재학습을 요청합니다.</p></details>"
         "<details><summary>데이터와 검증 조건</summary>"
         f"<p>마지막 두 기간의 고액 발생 확률을 높인 모의 실험입니다. 시드 {int(seed)} · "
         "검증 세트에서 임계치 잠금 · 로지스틱 회귀 · 재표집 200회.</p>"
@@ -430,7 +431,7 @@ def render_index(root: Path, summary: dict, *, public=False) -> None:
         + '</div></div><div class="inside"><div class="row heading"><div>'
         + '<div class="by"><h1>고액 청구 모니터링</h1><span'
         ' class="flag s2">재학습 요청</span></div>'
-        + "<p>합성 청구의 조사 비용과 모델 성능을 검증합니다.</p></div>"
+        + "<p>조사 한도와 기간별 비용을 비교해 재학습 요청 사유를 확인하세요.</p></div>"
         + dates
         + '</div><div class="hero">'
         + _hero(windows)

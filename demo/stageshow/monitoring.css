@@ -1,0 +1,359 @@
+body {
+	margin: 0;
+}
+.review {
+	height: 100%;
+	display: grid;
+	grid-template-columns: 61% 39%;
+	grid-template-rows: 76px 1fr;
+	background: #123147;
+	color: #f5fbff;
+	font:
+		600 18px / 1.45 "Segoe UI",
+		"Malgun Gothic",
+		sans-serif;
+	letter-spacing: -0.025em;
+	font-variant-numeric: tabular-nums;
+	word-break: keep-all;
+}
+.mast,
+.brand,
+.amount,
+.signals,
+.periods,
+.result h2 {
+	display: flex;
+	align-items: center;
+}
+.mast {
+	grid-column: 1 / -1;
+	padding: 0 40px;
+	background: #101f31;
+}
+.brand {
+	font-size: 23px;
+	letter-spacing: -0.045em;
+	font-weight: 750;
+}
+.brand svg {
+	width: 36px;
+	margin-right: 10px;
+}
+.amount .delta {
+	color: #69edcf;
+}
+.mast span {
+	border-left: 1px solid #445566;
+	margin-left: 24px;
+	padding-left: 24px;
+}
+.mast small {
+	margin-left: auto;
+	color: #c4dce7;
+	font-size: 15px;
+}
+.graph {
+	padding: 44px 40px 0;
+}
+.unit {
+	color: #d9e7f2;
+	font-size: 20px;
+}
+.amount {
+	gap: 22px;
+	height: 102px;
+	margin-bottom: 54px;
+}
+.amount strong {
+	overflow: clip;
+	padding-right: 0.06em;
+	font-size: 76px;
+	line-height: 1.12;
+	letter-spacing: -0.06em;
+}
+.amount .delta {
+	font-size: 20px;
+}
+.trend {
+	position: relative;
+	height: 187px;
+	margin: 0 24px 0 60px;
+}
+.trend svg {
+	position: absolute;
+	width: 100%;
+	height: 100%;
+	inset: 0;
+	overflow: visible;
+}
+.trend .axis,
+.point,
+.point b,
+.point span,
+.marker {
+	position: absolute;
+}
+.trend .axis {
+	color: #b6ccdc;
+	font-size: 16px;
+	transform: translate(-100%, -50%);
+	left: -15px;
+}
+.point {
+	width: 0;
+	height: 100%;
+}
+.point span,
+.point b {
+	transform: translateX(-50%);
+	white-space: nowrap;
+}
+.point b {
+	top: calc(100% + 14px);
+	color: #e2f0f8;
+	font-size: 16px;
+}
+.point span {
+	transform: translate(-50%, -100%);
+	margin-top: -16px;
+}
+.point span::after,
+.marker {
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background: #123147;
+	border: 3px solid #69edcf;
+	transform: translate(-50%, -50%);
+}
+.point span::after {
+	content: "";
+	position: absolute;
+	left: 50%;
+	top: calc(100% + 16px);
+}
+.marker {
+	background: #69edcf;
+	transition: opacity 0.3s ease-in-out;
+}
+.marker::before {
+	content: "";
+	position: absolute;
+	inset: -11px;
+	background: #69edcf3b;
+	border-radius: 50%;
+}
+.reading {
+	background: white;
+	color: #132d42;
+	padding: 38px 34px 0;
+}
+.periods {
+	position: relative;
+	padding: 5px;
+	background: #edf2f7;
+	border-radius: 12px;
+}
+.periods span {
+	flex: 1;
+	text-align: center;
+	position: relative;
+	line-height: 42px;
+	color: #4e6475;
+}
+.periods .chosen {
+	color: #006957;
+}
+.thumb {
+	position: absolute;
+	background: white;
+	border-radius: 8px;
+	width: calc((100% - 10px) / 3);
+	height: 42px;
+	box-shadow: 0 1px 5px #1d395324;
+	transition: transform 0.35s ease-in-out;
+}
+.details {
+	position: relative;
+	margin-top: 35px;
+}
+.result {
+	position: absolute;
+	inset: 0 0 auto;
+	transition: opacity 0.16s ease 0.1s;
+}
+.result[aria-hidden="true"] {
+	opacity: 0;
+	transition: opacity 0.1s ease;
+}
+.when {
+	color: #526c82;
+	font-size: 17px;
+	letter-spacing: 0.01em;
+}
+.result h2 {
+	margin: 5px 0 12px;
+	font-size: 32px;
+	letter-spacing: -0.05em;
+	color: #007261;
+}
+.result h2::before {
+	content: "";
+	width: 12px;
+	height: 12px;
+	background: currentColor;
+	border-radius: 50%;
+	margin-right: 12px;
+}
+.result.r1 h2 {
+	color: #996000;
+}
+.result.r2 h2 {
+	color: #bc401e;
+}
+.result p {
+	font-size: 18px;
+	margin: 0;
+	line-height: 1.6;
+	height: 84px;
+	font-weight: 500;
+}
+.bounds {
+	color: #536b7f;
+	border-block: 1px solid #dde6ed;
+	padding: 23px 0;
+}
+.bounds strong {
+	display: block;
+	margin-top: 6px;
+	color: #132d42;
+	font-size: 24px;
+}
+.signals {
+	justify-content: space-between;
+	margin-top: 23px;
+	font-size: 16px;
+}
+.signals b {
+	color: #007261;
+}
+.review.compact {
+	display: block;
+	font-size: 14px;
+}
+.compact .mast {
+	height: 49px;
+	padding: 0 18px;
+}
+.compact .brand {
+	font-size: 16px;
+}
+.compact .brand svg {
+	width: 22px;
+	margin-right: 5px;
+}
+.compact .mast span {
+	font-size: 12px;
+	margin-left: 11px;
+	padding-left: 11px;
+}
+.compact .mast small {
+	font-size: 11px;
+}
+.compact .graph {
+	height: 262px;
+	padding: 16px 18px 0;
+}
+.compact .unit {
+	font-size: 14px;
+}
+.compact .amount {
+	height: 58px;
+	margin-bottom: 29px;
+	gap: 16px;
+}
+.compact .amount strong {
+	font-size: 42px;
+}
+.compact .amount .delta {
+	font-size: 15px;
+}
+.compact .trend {
+	height: 94px;
+	margin: 0 15px 0 42px;
+}
+.compact .trend .axis,
+.compact .point b {
+	font-size: 12px;
+}
+.compact .trend .axis {
+	left: -8px;
+}
+.compact .point b {
+	top: calc(100% + 8px);
+}
+.compact .point span {
+	font-size: 13px;
+	margin-top: -10px;
+}
+.compact .point span::after {
+	top: calc(100% + 10px);
+}
+.compact .point span::after,
+.compact .marker {
+	width: 9px;
+	height: 9px;
+	border-width: 2px;
+}
+.compact .reading {
+	padding: 14px 18px 0;
+	height: 279px;
+}
+.compact .periods span {
+	line-height: 30px;
+}
+.compact .thumb {
+	height: 30px;
+}
+.compact .details {
+	margin-top: 15px;
+}
+.compact .when {
+	position: absolute;
+	right: 0;
+	top: 7px;
+	font-size: 13px;
+}
+.compact .result h2 {
+	margin: 0 0 5px;
+	font-size: 21px;
+}
+.compact .result h2::before {
+	width: 9px;
+	height: 9px;
+	margin-right: 8px;
+}
+.compact .result p {
+	font-size: 14px;
+	height: 56px;
+}
+.compact .bounds {
+	padding: 10px 0;
+	font-size: 13px;
+}
+.compact .bounds strong {
+	font-size: 17px;
+	margin-top: 2px;
+}
+.compact .signals {
+	margin-top: 12px;
+	font-size: 13px;
+}
+@media (prefers-reduced-motion: reduce) {
+	.result,
+	.result[aria-hidden="true"],
+	.marker,
+	.thumb {
+		transition: none;
+	}
+}

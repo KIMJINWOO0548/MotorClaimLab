@@ -109,6 +109,23 @@ def test_index_surfaces_a_held_out_review_breach_even_when_first_monitor_passes(
         assert label in first
 
 
+def test_monitoring_explains_the_reference_and_distinguishes_a_request_from_training(tmp_path):
+    from motorclaimlab.v2_demo_report import render_index
+
+    sample = _summary()
+    sample["study"]["reviews"] = {"validation": 8, "test": 9, "limit": 10}
+    render_index(tmp_path, sample, public=True)
+    text = (tmp_path / "index.html").read_text(encoding="utf-8")
+    opening, history = text.split('id="trend"', 1)
+    assert "청구 1,000건당 가정 비용" in opening
+    assert "검증에서 정한 임계치를 테스트에도 적용" in opening
+    assert "기준 기간의 비용 150" in history
+    assert "비용 차이의 95% 구간" in history
+    assert "두 기간 연속" in history and "모델은 변경되지 않았습니다" in history
+    assert "한도 10건 이내" in opening
+    assert "937" not in history
+
+
 def test_switchable_cost_and_delta_chart_has_a_keyboard_and_text_equivalent(tmp_path):
     from motorclaimlab.v2_demo_report import render_index
 

@@ -1,0 +1,21 @@
+{
+  "scenes": [
+    "기준 충족",
+    "성능 저하 검토",
+    "재학습 요청"
+  ],
+  "fps": 24,
+  "frames": {
+    "wide": 276,
+    "compact": 276
+  },
+  "sha256": {
+    "docs/index.html": "18bccb56ac7161f06d9097e1da9a65aa4e79e5b81760382c8d6af02cfb6137ac",
+    "demo/stageshow/Monitoring.jsx": "e7fa05c9c96bf891a9f2a878e7e8b89a089a2a2e5fedfe139c66faa233fb44e6",
+    "demo/stageshow/monitoring.css": "eee1691ce3456a24702398ce3bb3bd31470d1eecf8999871d1c021a2a5689709",
+    "demo/stageshow/render.mjs": "7bbac0d3569520552c3dc9c2ca734193d6dea87cb8b8752de0626e6317aa3b1e",
+    "docs/media/monitoring.gif": "5460b9f43c997bc3670def21eda1f82cd4ff4ee2e3859e6c6ed868f0070454c7",
+    "docs/media/monitoring-mobile.gif": "6908e04f36410c1a698731a819b93fa22b7a6a6e6a02885a81ccd2176964f6e7",
+    "docs/media/monitoring.mp4": "303018efcbfc3d392eeeb3636de5dd6f6caafed0d32525ab29a39f3b27c1e4b4"
+  }
+}
