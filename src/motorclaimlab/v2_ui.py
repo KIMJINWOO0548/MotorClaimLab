@@ -4,20 +4,22 @@ from html import escape
 
 _STYLE = """
 *{box-sizing:border-box}
-html{font:100%/1.65 system-ui,"Malgun Gothic",sans-serif;color:#152e32;background:#f7f8f5;
+html{font:100%/1.65 "Segoe UI",system-ui,"Malgun Gothic",sans-serif;
+ color:#142638;background:#f3f6fa;
  font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere}
 body,figure{margin:0}
 ::selection{background:#b6e6df;color:#073f46}
 main,.mast,nav,footer{width:min(74rem,92%);margin-inline:auto}
-header{background:#073f46;color:#fff}
+header{background:#101f31;color:#fff}
 .mast,.brand,nav{display:flex;align-items:center;flex-wrap:wrap}
 .mast{justify-content:space-between;gap:.4rem 1.5rem;padding-block:1rem}
 .brand{font-weight:750;letter-spacing:-.02em;font-size:1.18rem;gap:.65rem}
-.mast span{color:#ceece7;font-size:.92rem}
-nav{gap:.25rem 1.4rem;font-weight:650;margin-block:.5rem}
-nav a{padding:.6rem 0;text-decoration:none;border-bottom:2px solid transparent}
-nav a:hover{border-color:currentColor}
-a{color:#00635e;text-underline-offset:.21em;text-decoration-thickness:.09em}
+.brand b{color:#69edcf}
+.mast .kind{color:#d4e0eb;font-size:.88rem}
+nav{gap:.35rem .5rem;font-weight:650;margin-block:1.15rem;font-size:.9rem}
+nav a{padding:.45rem .85rem;text-decoration:none;background:#e3eaf2;border-radius:.55rem}
+nav a:hover{background:#cdece6}
+a{color:#006855;text-underline-offset:.21em;text-decoration-thickness:.09em}
 a:hover{color:#a23818}
 a:active,summary:active{color:#73270f}
 :focus-visible{outline:3px solid #af4219;outline-offset:3px}
@@ -30,30 +32,45 @@ h3{font-size:1.1rem;margin:1.25rem 0 .4rem}
 p{max-width:74ch;margin:.5rem 0}
 .lead{font-size:1.06rem}
 .note,footer{font-size:.93rem;color:#485e60}
-.warning{background:#ffede3;color:#873013;padding:.65rem 1rem;font-weight:650}
-section,footer{margin-top:2.25rem;padding-block:1.35rem .5rem;border-top:1px solid #b3c6c3}
+.warning{background:#ffede3;color:#873013;padding:.65rem 1rem;font-weight:650;border-radius:.55rem}
+main>section{margin-top:1.5rem;padding:1.5rem;background:white;border:1px solid #dce4ec;
+ border-radius:1rem;box-shadow:0 2px 4px #12314805}
+main>#costs{background:none;box-shadow:none}
+section>h2{font-size:1.25rem}
+footer{margin-top:2.25rem;padding-block:1.35rem .5rem;border-top:1px solid #dce4ec}
+.case-readout{background:#123148;color:#fff;padding:1.25rem;border-radius:.8rem}
+main .case-readout dt{color:#c7dce8}
+main .case-readout dd{color:#7af5d7}
+main .pair,main .scenario{border-radius:.85rem;overflow:hidden}
+main .scenario h3{background:#123148}
+main .track,main .track i{border-radius:6px}
+main .scenario .rule,main .pair dl{background:#e9f7f4}
 footer{padding-bottom:3rem}
 [id]{scroll-margin-top:1rem}
 section:target>h2{text-decoration:underline;text-decoration-color:#168678;text-underline-offset:.3em}
 code{font:.9em/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
-details{margin:.8rem 0;background:#fff;border:1px solid #c8d4d1}
+details{margin:.8rem 0;background:#fff;border:1px solid #dce4ec;border-radius:.7rem}
 details>*:not(summary){margin-inline:1rem}
 details>:last-child:not(summary){margin-bottom:1rem}
-summary{cursor:pointer;color:#073f46;font-weight:650;padding:1rem}
+summary{cursor:pointer;color:#123148;font-weight:650;padding:1rem;border-radius:.6rem}
 summary:hover,details[open]>summary{background:#e0f2ef}
 .scroll{overflow:auto;scrollbar-color:#598581 #eef4f1;margin-block:1rem}
 table{background:#fff;width:100%;border-collapse:collapse;text-align:right;font-size:.91rem}
-caption{text-align:left;padding:.65rem 0;background:#f7f8f5;font-size:1rem;font-weight:700}
+caption{text-align:left;padding:.65rem 0;background:white;font-size:1rem;font-weight:700}
 td,th{padding:.58rem .8rem;border-bottom:1px solid #d9e1dd;white-space:nowrap}
-thead th{background:#e5efed;color:#294a4a}
+thead th{background:#edf2f7;color:#354a60}
 tr>:first-child{text-align:left}
 tbody tr:hover{background:#eff8f6}
 @media(max-width:42rem){
  h1{font-size:1.55rem;margin-top:1rem} h2{font-size:1.25rem}
- nav{column-gap:1rem;font-size:.92rem}
- .mast{padding-block:.7rem}.mast span{font-size:.85rem}
- section{margin-top:1.7rem} td,th{padding:.45rem .55rem}
+ nav{gap:.35rem;font-size:.82rem}
+ nav a{padding:.55rem .65rem}
+ .mast{padding-block:.7rem}.mast .kind{font-size:.8rem}
+ .brand{font-size:1rem;gap:.45rem}
+ main>section{padding:1rem;margin-top:1.1rem} td,th{padding:.45rem .55rem}
+ .case-readout{padding:.85rem}
 }
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 @media print{
  header,.skip,nav,footer{display:none}
  html{font-size:10pt;color:#000;background:#fff}
@@ -80,10 +97,10 @@ def page(
 <title>{escape(title)} · MotorClaimLab</title><style>{_STYLE}{extra_css}</style></head>
 <body><a class="skip" href="#main">본문 바로가기</a>
 <header><div class="mast"><div class="brand">
-<svg viewBox="0 0 34 28" width="34" height="28" fill="none" aria-hidden="true">
-<path d="M2 25V14M11 25V9M20 25V13M29 25V3" stroke="#84ded0" stroke-width="4"/>
-<path d="M1 8L10 3L19 7L28 1" stroke="white" stroke-width="2"/>
-</svg>MotorClaimLab</div><span>{escape(section)}</span></div></header>
+<svg viewBox="0 0 36 36" width="33" height="33" aria-hidden="true">
+<path fill="#69edcf" d="M0 30 9 6h6l3 11 7-11h6l5 24h-7l-3-14-10 15-5-14-5 13Z"/>
+</svg><span>MotorClaim<b>Lab</b></span></div>
+<span class="kind">{escape(section)}</span></div></header>
 <nav aria-label="보고서 목차">{links}</nav>
 <main id="main"><h1>{escape(title)}</h1>{body}</main>
 <footer><a href="#main">본문 처음으로</a> · MotorClaimLab v2 · 교육용 오프라인 연구</footer>

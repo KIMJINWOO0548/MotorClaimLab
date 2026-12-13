@@ -66,6 +66,14 @@ def main(argv=None) -> int:
     for field in ("audit", "review", "output"):
         review_v2.add_argument(f"--{field}", type=Path, required=True)
     review_v2.add_argument("--parent-digest", required=True, help="Independently retained SHA-256")
+    candidate = commands.add_parser(
+        "candidate-v2", help="Evaluate an authorized synthetic candidate"
+    )
+    for field in ("request", "approval", "registry", "input", "config", "output"):
+        candidate.add_argument(f"--{field}", type=Path, required=True)
+    review = commands.add_parser("review-v2", help="Record an authorized local model review")
+    for field in ("registry", "review", "output"):
+        review.add_argument(f"--{field}", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "fetch":
@@ -139,6 +147,19 @@ def main(argv=None) -> int:
                 )
             )
             return result["exit_code"]
+        elif args.command == "candidate-v2":
+            from .v2_candidate import run_candidate
+
+            result = run_candidate(
+                args.request, args.approval, args.registry, args.input, args.config, args.output
+            )
+            print(json.dumps(result, indent=2))
+            return result["exit_code"]
+        elif args.command == "review-v2":
+            from .v2_candidate import record_model_review
+
+            receipt = record_model_review(args.registry, args.review, output_dir=args.output)
+            print(json.dumps({k: receipt[k] for k in ("action", "previous", "champion")}, indent=2))
         elif args.command == "explain-v2":
             from .v2_explain import run_explain
 
@@ -188,6 +209,8 @@ def main(argv=None) -> int:
             "monitor-v2": "Could not monitor. Check the reference, window, history and registry.",
             "explain-v2": "Could not explain cases. Check the sealed study, source and case list.",
             "review-explanation-v2": "Could not record review. Check the parent digest and review.",
+            "candidate-v2": "Candidate stopped. Check approval, history, data and new output path.",
+            "review-v2": "Review stopped. Check authorization, current version and evidence.",
         }
         message = messages.get(args.command, f"MotorClaimLab: {error}")
         print(message, file=sys.stderr)

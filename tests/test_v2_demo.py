@@ -36,6 +36,11 @@ def test_demo_replays_a_noisy_study_explanations_and_one_gate(tmp_path, monkeypa
     summary = json.loads((output / "summary.json").read_bytes())
     assert summary["source"] == "synthetic" and summary["track"] == "claim_severity"
     assert summary["index_sha256"] == _sha(output / "index.html")
+    dashboard = (output / "index.html").read_text(encoding="utf-8")
+    assert 'name="comparison"' in dashboard and 'name="period"' in dashboard
+    assert "PSI" in dashboard and "KS" in dashboard and "조사 없음" in dashboard
+    assert "2023.10.27" in dashboard and "104.7%" in dashboard
+    assert dashboard.count('id="policies"') == 1
     windows = summary["windows"]
     assert [row["status"] for row in windows] == ["PASS", "REVIEW", "RETRAIN_REQUESTED"]
     assert [row["exit_code"] for row in windows] == [0, 2, 3]

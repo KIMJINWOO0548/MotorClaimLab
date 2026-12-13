@@ -39,6 +39,31 @@ def _summary():
     }
 
 
+def test_offline_navigation_keeps_the_dashboard_identity_on_detail_pages():
+    from motorclaimlab.v2_ui import page
+
+    text = page("비용", "검증", [("rule", "조사 규칙")], '<section id="rule"></section>')
+    assert "MotorClaim<b>Lab</b>" in text
+    assert 'aria-label="보고서 목차"' in text and "prefers-reduced-motion" in text
+    assert "focus-visible" in text and "<script" not in text and "url(" not in text
+
+
+def test_private_walkthrough_also_builds_an_independent_public_copy(tmp_path):
+    from motorclaimlab.v2_demo_report import publish_overviews
+
+    summary = _summary()
+    publish_overviews(tmp_path, summary)
+    public = tmp_path / "public"
+    assert [p.name for p in public.iterdir()] == ["index.html"]
+    private = (tmp_path / "index.html").read_bytes()
+    aggregate = (public / "index.html").read_bytes()
+    assert b"case-report.html" in private and b"case-report.html" not in aggregate
+    assert b"reports/runs" not in aggregate and b"file://" not in aggregate
+    assert b"manifest_sha256" not in aggregate and b"request_id" not in aggregate
+    with pytest.raises(FileExistsError):
+        publish_overviews(tmp_path, summary)
+
+
 def test_demo_index_carries_baseline_cost_change_and_local_links_only(tmp_path):
     from motorclaimlab.v2_demo_report import render_index
 
@@ -82,3 +107,31 @@ def test_index_surfaces_a_held_out_review_breach_even_when_first_monitor_passes(
     first = (tmp_path / "index.html").read_text(encoding="utf-8").split('id="trend"')[0]
     for label in ("검증 12건", "테스트 19건", "한도 15건", "4건 초과"):
         assert label in first
+
+
+def test_switchable_cost_and_delta_chart_has_a_keyboard_and_text_equivalent(tmp_path):
+    from motorclaimlab.v2_demo_report import render_index
+
+    sample = _summary()
+    sample["study"]["reviews"] = {"validation": 10, "test": 18, "limit": 15}
+    render_index(tmp_path, sample)
+    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert html.count('name="measure"') == 2 and 'type="radio"' in html
+    assert "기준 대비" in html and "120.0%" in html and "3건 초과" in html
+    assert "<table" in html and "<caption" in html and 'scope="row"' in html
+    assert 'role="img"' in html and 'aria-label="' in html
+    assert "display:none" not in re.sub(r"\s+", "", html).split("input[type=radio]")[-1][:50]
+    assert "prefers-reduced-motion" in html and "focus-visible" in html
+
+
+def test_public_version_has_no_local_links_or_user_supplied_text(tmp_path):
+    from motorclaimlab.v2_demo_report import render_index
+
+    example = _summary()
+    example["private"] = "DO_NOT_PUBLISH"
+    render_index(tmp_path, example, public=True)
+    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+    targets = re.findall(' href="([^"]+)"', html)
+    assert targets and all(t.startswith("#") and html.count(f'id="{t[1:]}"') == 1 for t in targets)
+    for token in ("<script", "file://", "DO_NOT_PUBLISH", "c" * 64, "case-report.html", "url("):
+        assert token not in html

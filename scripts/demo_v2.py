@@ -106,7 +106,7 @@ def _run(root, name, command, expected=0, **paths):
 
 
 def _generate(root):
-    from motorclaimlab.v2_demo_report import render_index
+    from motorclaimlab.v2_demo_report import publish_overviews
 
     first = datetime(2023, 1, 1, tzinfo=UTC)
     windows, parts = {"embargo_days": 5}, []
@@ -154,6 +154,15 @@ def _generate(root):
         "validation": locked["validation"]["evaluation"]["review_count"],
         "test": locked["test"]["evaluation"]["review_count"],
         "limit": locked["test"]["max_reviews"],
+    }
+    study["policies"] = {
+        row["strategy"]: {
+            key: row["evaluation"][key] for key in ("review_count", "total_cost", "fn", "fp")
+        }
+        for row in results["comparisons"]
+        if row["partition"] == "test"
+        and row["model"] == results["selected_model"]
+        and row["scenario"] == results["scenarios"][0]["id"]
     }
     write_json(
         root / "cases.json",
@@ -205,6 +214,12 @@ def _generate(root):
                 "reference_cost_per_1000_claims": perf["reference"]["value"],
                 "lower_95": perf["lower_95"],
                 "upper_95": perf["upper_95"],
+                "start": record["start"],
+                "end": record["end"],
+                "drift": {
+                    key: [signal["psi"], signal["ks"], signal["signal"]]
+                    for key, signal in record["inputs"].items()
+                },
             }
         )
         history.append({"path": name, "digest": entry["manifest_sha256"]})
@@ -219,7 +234,8 @@ def _generate(root):
         "index": "index.html",
         "script_sha256": sha256_file(Path(__file__)),
     }
-    render_index(root, summary)
+    publish_overviews(root, summary)
+    summary["public_index_sha256"] = sha256_file(root / "public/index.html")
     summary["index_sha256"] = sha256_file(root / "index.html")
     write_json(root / "summary.json", summary)
 

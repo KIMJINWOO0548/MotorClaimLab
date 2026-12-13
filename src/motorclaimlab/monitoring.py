@@ -225,6 +225,8 @@ class MonitorDecision:
     aggregate: dict
     history: tuple[tuple[str, str], ...]
     identities: tuple[bytes, ...]
+    source_identities: tuple[bytes, ...]
+    source_as_of: str
 
     @property
     def status(self):
@@ -248,14 +250,6 @@ def _input_digest(frame, snapshot):
             "schema": snapshot.schema_digest,
             "as_of": snapshot.snapshot_as_of.isoformat(),
         }
-    )
-
-
-def _identity_tokens(scope, frame, fields):
-    return tuple(
-        hashlib.sha256(f"{scope}:{field}:{key}".encode()).digest()
-        for field in fields
-        for key in frame[field].unique()
     )
 
 
@@ -416,7 +410,15 @@ def evaluate_window(
         "episode_id": episode,
         "replaces_id": replaces_id,
     }
-    return MonitorDecision(aggregate, chain, _identity_tokens(scope, frame, identity_fields))
+    from .v2_registry import stable_identities
+
+    return MonitorDecision(
+        aggregate,
+        chain,
+        stable_identities(reference.track, frame),
+        stable_identities(reference.track, source.frame),
+        source.snapshot_as_of.isoformat(),
+    )
 
 
 _FILES = {"monitor.json", "report.html", "report.md", "execution.json"}

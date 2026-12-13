@@ -345,6 +345,22 @@ def run_temporal_study(
     input_path: Path, config_path: Path, output_dir: Path, *, expected_config_sha256=None
 ):
     """Freeze validation policies before scoring the reference or test windows."""
+    results, _ = _execute_study(
+        input_path, config_path, output_dir, expected_config_sha256=expected_config_sha256
+    )
+    return results
+
+
+def _execute_study(
+    input_path,
+    config_path,
+    output_dir,
+    *,
+    expected_config_sha256=None,
+    expected_source_sha256=None,
+    before_test=None,
+):
+    """Keep the fitted candidate in memory for the paired comparison only."""
     input_path, config_path, output_dir = map(Path, (input_path, config_path, output_dir))
     raw, config_sha = _read_config(config_path)
     if expected_config_sha256 is not None and config_sha != expected_config_sha256:
@@ -373,6 +389,8 @@ def run_temporal_study(
     try:
         code_sha, lock_sha = code_fingerprint(), _lockfile()
         snapshot = load_temporal(input_path, require_mature=True)
+        if expected_source_sha256 is not None and snapshot.sha256 != expected_source_sha256:
+            raise ValueError("Unauthorized temporal source")
         with threadpool_limits(limits=2):
             config, windows, severity, parts, models, decision = _prepare(snapshot, raw)
             decision_digest = digest(decision)
@@ -388,6 +406,11 @@ def run_temporal_study(
             reference, ref_metrics, ref_rows = _reference(
                 snapshot, parts, decision, models, config, windows
             )
+            if before_test is not None:
+                _unchanged(snapshot, input_path, code_sha)
+                if lock_path.read_bytes() != lock or sha256_file(config_path) != config_sha:
+                    raise ValueError("Candidate decision or config changed before evaluation")
+                before_test(decision_digest)
             labels, scores, test_metrics = _evaluate(parts["test"], models, severity)
             rows = _compare(
                 "test",
@@ -478,7 +501,20 @@ def run_temporal_study(
             kind=KIND,
             intended=intended,
         )
-        return results
+        replay = None
+        if before_test is not None:
+            replay = _as_replay(
+                snapshot,
+                parts,
+                windows,
+                models,
+                config,
+                decision,
+                decision_digest,
+                sha256_file(output_dir / "manifest.json"),
+                load_saved(lock)["locked_at_utc"],
+            )
+        return results, replay
     except Exception as error:
         path = output_dir / "execution.json"
         write_json(
@@ -518,9 +554,13 @@ class TemporalReplay:
         return _predict(self.model, frame, self.decision["severity"])
 
 
-def replay_temporal_study(study_dir: Path, *, input_path: Path | None = None) -> TemporalReplay:
+def replay_temporal_study(
+    study_dir: Path, *, input_path: Path | None = None, expected_manifest_digest=None
+) -> TemporalReplay:
     """Regenerate and compare the locked validation decision and pre-test reference only."""
     bundle = load_bundle(study_dir, KIND)
+    if expected_manifest_digest is not None and bundle.manifest_digest != expected_manifest_digest:
+        raise ValueError("Temporal reference no longer matches the approval")
     metadata = bundle.manifest["metadata"]
     selection = load_saved(bundle.artifacts["policy-selection.json"])
     results = load_saved(bundle.artifacts["decision-results.json"])
@@ -551,6 +591,23 @@ def replay_temporal_study(study_dir: Path, *, input_path: Path | None = None) ->
     if {key: _membership(frame) for key, frame in parts.items()} != metadata["splits"]:
         raise ValueError("Temporal split membership mismatch")
     _unchanged(snapshot, input_path, metadata["code_sha256"])
+    return _as_replay(
+        snapshot,
+        parts,
+        windows,
+        models,
+        config,
+        decision,
+        metadata["decision_digest"],
+        bundle.manifest_digest,
+        selection["locked_at_utc"],
+    )
+
+
+def _as_replay(
+    snapshot, parts, windows, models, config, decision, decision_digest, study_digest, locked_at
+):
+    severity = decision["severity"]
     selected = decision["selected_model"]
     scenario = config.scenarios[0]
     policy = next(
@@ -568,9 +625,9 @@ def replay_temporal_study(study_dir: Path, *, input_path: Path | None = None) ->
         policy,
         scenario.costs,
         decision,
-        metadata["decision_digest"],
-        bundle.manifest_digest,
-        selection["locked_at_utc"],
+        decision_digest,
+        study_digest,
+        locked_at,
         severity["loss_threshold"] if severity else None,
         severity["min_cost_delta"] if severity else None,
     )

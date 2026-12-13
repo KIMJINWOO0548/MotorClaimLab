@@ -1,5 +1,6 @@
 """One local SQLite writer per gate decision, with explicit correction ancestry."""
 
+import hashlib
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
@@ -7,7 +8,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .saved_contract import load_saved
+from .saved_contract import load_saved, sha256
+from .temporal import TRACKS, _utc
 from .v2_bundle import canonical_bytes, digest
 
 if TYPE_CHECKING:
@@ -48,6 +50,15 @@ CREATE TABLE IF NOT EXISTS monitor_identities (
     token BLOB NOT NULL, decision_id TEXT NOT NULL, PRIMARY KEY(token, decision_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS by_window ON monitor_identities(decision_id);
+CREATE TABLE IF NOT EXISTS monitor_sources (
+    reference_digest TEXT PRIMARY KEY, tokens BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS monitor_lineage (
+    decision_id TEXT PRIMARY KEY, track TEXT NOT NULL,
+    champion_digest TEXT NOT NULL, reference_digest TEXT NOT NULL,
+    reference_as_of TEXT NOT NULL, snapshot_as_of TEXT NOT NULL,
+    latest_label_at TEXT, checksum TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS gate_requests (
     request_id TEXT PRIMARY KEY,
     scope TEXT NOT NULL,
@@ -66,6 +77,144 @@ CREATE TABLE IF NOT EXISTS gate_events (
     action TEXT NOT NULL
 );
 """
+
+
+def stable_identities(track, frame) -> tuple[bytes, ...]:
+    """Private comparison keys survive study reruns and input reordering."""
+    if track not in TRACKS:
+        raise ValueError("Unknown temporal track")
+    fields = ("observation_id", "group_id")
+    if track == "temporal_frequency":
+        fields += ("IDpol",)
+    return tuple(
+        sorted(
+            hashlib.sha256(f"{track}:{field}:{key}".encode()).digest()
+            for field in fields
+            for key in frame[field].unique()
+        )
+    )
+
+
+def _save_lineage(db, decision):
+    record = decision.aggregate
+    source = b"".join(decision.source_identities)
+    reference = record["reference_digest"]
+    db.execute(
+        "INSERT OR IGNORE INTO monitor_sources(reference_digest,tokens) VALUES (?,?)",
+        (reference, source),
+    )
+    fields = (
+        decision.decision_id,
+        record["track"],
+        record["champion_digest"],
+        reference,
+        decision.source_as_of,
+        record["snapshot_as_of"],
+        record["latest_label_at"],
+    )
+    checksum = digest(
+        (
+            fields,
+            record["scope"],
+            record["end"],
+            digest(record),
+            sha256(source),
+            sha256(b"".join(decision.identities)),
+        )
+    )
+    db.execute(
+        "INSERT INTO monitor_lineage(decision_id,track,champion_digest,reference_digest,"
+        "reference_as_of,snapshot_as_of,latest_label_at,checksum) VALUES (?,?,?,?,?,?,?,?)",
+        (*fields, checksum),
+    )
+
+
+def _checked_history(db, track, *, start=None, identities=()):
+    """Include retracted windows and the whole source, even rows excluded from splits."""
+    chain, seen = [], {}
+    incoming = set(identities)
+    try:
+        if db.execute(
+            "SELECT 1 FROM monitor_lineage l LEFT JOIN monitor_windows w USING(decision_id) "
+            "WHERE w.decision_id IS NULL LIMIT 1"
+        ).fetchone():
+            raise ValueError("Orphaned monitoring evidence")
+        rows = db.execute(
+            "SELECT w.decision_id,l.track,l.champion_digest,l.reference_digest,"
+            "l.reference_as_of,l.snapshot_as_of,l.latest_label_at,w.scope,w.window_end,"
+            "w.record_digest,w.superseded_by,l.checksum "
+            "FROM monitor_windows w LEFT JOIN monitor_lineage l USING(decision_id) "
+            "ORDER BY w.seq"
+        )
+        for row in rows:
+            fields = tuple(row[:7])
+            current, kind, _, reference, source_at, snapshot_at, label_at = fields
+            scope, end, fingerprint, replaced, checksum = row[7:]
+            if kind not in TRACKS:
+                raise ValueError("Missing monitoring lineage")
+            if (
+                kind == track
+                and start is not None
+                and any(
+                    start <= _utc(value)
+                    for value in (end, source_at, snapshot_at, label_at)
+                    if value is not None
+                )
+            ):
+                raise ValueError("Holdout must follow all monitoring evidence")
+            if reference not in seen:
+                saved = db.execute(
+                    "SELECT tokens FROM monitor_sources WHERE reference_digest=?", (reference,)
+                ).fetchone()
+                if not saved or not isinstance(saved[0], bytes) or not saved[0]:
+                    raise ValueError("Missing study population")
+                source = saved[0]
+                if (
+                    kind == track
+                    and incoming
+                    and any(source[i : i + 32] in incoming for i in range(0, len(source), 32))
+                ):
+                    raise ValueError("Holdout overlaps the original study")
+                seen[reference] = sha256(source)
+            tokens = tuple(
+                item[0]
+                for item in db.execute(
+                    "SELECT token FROM monitor_identities WHERE decision_id=? ORDER BY token",
+                    (current,),
+                )
+            )
+            if kind == track and not incoming.isdisjoint(tokens):
+                raise ValueError("Holdout overlaps a monitoring window")
+            if checksum != digest(
+                (
+                    fields,
+                    scope,
+                    end,
+                    fingerprint,
+                    seen[reference],
+                    sha256(b"".join(tokens)),
+                )
+            ):
+                raise ValueError("Monitoring evidence changed")
+            if kind == track:
+                chain.append((checksum, replaced))
+    except sqlite3.OperationalError as exc:
+        raise ValueError("Cannot verify monitoring lineage") from exc
+    if not chain:
+        raise ValueError("No monitoring evidence for this track")
+    return digest(chain)
+
+
+def history_digest(db, track) -> str:
+    """Anchor the complete history observed in the caller's registry transaction."""
+    return _checked_history(db, track)
+
+
+def assert_fresh_window(db, *, track, start, identities) -> None:
+    """Reject previously seen identities and dates before scoring a new holdout."""
+    if not identities or any(not isinstance(key, bytes) or len(key) != 32 for key in identities):
+        raise ValueError("Expected non-empty stable holdout identities")
+    _checked_history(db, track, start=_utc(start), identities=identities)
 
 
 def _event(db, request_id, decision_id, action):
@@ -177,8 +326,8 @@ def _register(db, decision):
         "SELECT 1 FROM monitor_identities AS new "
         "JOIN monitor_identities AS old ON new.token=old.token "
         "JOIN monitor_windows AS active ON active.decision_id=old.decision_id "
-        "WHERE new.decision_id=? AND active.superseded_by IS NULL LIMIT 1",
-        (current,),
+        "WHERE new.decision_id=? AND active.scope=? AND active.superseded_by IS NULL LIMIT 1",
+        (current, scope),
     ).fetchone()
     if overlap:
         raise ValueError("Overlapping observation or policy group")
@@ -197,6 +346,7 @@ def _register(db, decision):
             invalidated,
         ),
     )
+    _save_lineage(db, decision)
     return receipt
 
 
