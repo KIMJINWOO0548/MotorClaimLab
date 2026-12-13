@@ -45,9 +45,46 @@
 
 이 검사는 해당 폴더의 보존 상태만 확인한다. 커밋 전에는 `git diff --cached --name-only`로 **다른 경로**에도 원자료, 사례, 키 또는 등록부가 들어가지 않았는지 확인한다. 새 실습은 별도 로컬 경로에 생성한다. 기존 공개 결과는 그대로 보존한다.
 
-## 검토 결과를 다음 구현에 반영하는 방법
+## 승인된 후보 평가
 
-현재 단계는 요청 파일을 등록하면 끝난다. 아래 항목은 구현 계획 작업 6에서 검증해야 할 조건이다.
+`scripts/demo_v2.py`는 재학습 요청에서 멈춘다. 요청 발행과 모델 교체를 분리하기 위해 후보 학습은 별도 명령으로 실행한다. 관리자가 파일 권한을 제한한 로컬 합성 연구 등록부를 사용한다. 동일한 등록부를 자유롭게 수정할 수 있는 환경에서는 사람의 신원이나 직무 분리를 보증할 수 없다. 합성 승인 이력을 독립적인 계리 검증으로 해석할 수 없다.
+
+1. 요청을 발행한 `gate-request.json`, 원래 `study` 번들 및 동일한 SQLite 등록부를 준비한다. 이전 코드와 다른 환경에서는 새 폴더에 연구와 감시 창을 다시 생성한다. 이전 등록부에 이력 필드가 없으면 소급 추정하지 않는다.
+2. 학습·검증·성능 기준·평가 기간이 있는 새 합성 입력과 설정을 만든다. 모든 기간은 기존 자료의 가용 시점 뒤에 있어야 한다. 관측·그룹과 빈도 연구의 계약 번호는 이전 자료와 겹칠 수 없다. 심도 기준, 용량과 첫 비용 시나리오를 유지한다.
+3. 관리자만 사용하는 Python 세션에서 `motorclaimlab.v2_candidate`의 `provision_reviewer(registry, actor, role)`로 서로 다른 가명에 `RISK`, `PROMOTER`, `ROLLBACK` 역할을 한 번씩 배정한다. 아래 경로는 모두 저장소 루트의 `reports/runs/` 아래에 둔다. `expires_at`에는 시간대가 있는 미래 시각을 사용한다.
+4. `candidate_proposal(request, registry, study, source, config, expires_at=expires_at)`가 반환하는 JSON을 새 승인 파일에 저장한다. 원천·비용·기간·코드·승인 범위를 검토한 담당자는 관리자 환경에서 `authorize(registry, risk_actor, approval)`로 그 파일의 정확한 바이트를 등록한다. 파일에 역할을 기입하는 것으로는 승인되지 않는다.
+
+```powershell
+python -m motorclaimlab candidate-v2 --request $request --registry $registry --approval $approval --input $source --config $config --output $candidate
+```
+
+후보 디렉터리의 `report.html`에서 두 모델의 동일 모집단 차이와 평가 보류 사유를 읽는다. 종료 0은 `READY`로 검토 가능, 2는 `HELD`로 보류이며 1은 실행 실패다. 정책은 검증에서 잠근다. `study/`는 새 모델의 재생 근거다. `candidate-evaluation.json`과 실행 기록, HTML·Markdown의 무결성은 외부 manifest에서 다시 확인한다.
+
+| 합성 연구의 사전 기준 | 확인 내용 |
+| --- | --- |
+| 지지도 | 1,000행 이상, 달력 블록 30개 이상, 빈도는 200 노출년 이상 또는 심도는 각 클래스 50건 이상 |
+| 비열등성 | 후보에서 기존 모델을 뺀 주지표 차이의 쌍체 달력 블록 재표집 200회, 95% 구간 상한이 기존 지표의 2% 이내 |
+| 비용·보정 | 후보 조사량이 고정 한도 이내이고 전체 평균 보정 오차의 절댓값이 0.05 이내 |
+| 집단 | 지역별 100행 이상, 20 노출년 또는 각 클래스 5건 이상, 지역별 후보 지표가 기존 지표의 110% 이내 |
+| 설명 | 고정 표본 세 건의 점수 재구성 오차가 각각 1e−8 이내 |
+
+위 수치는 합성 예제를 위한 가정이다. 지역별 점검만으로 공정성을 확인할 수 없으며 세 건의 설명 재구성은 모집단 전체에 대한 설명 품질 측정이 아니다.
+
+### 승격, 보류, 복귀
+
+`review_proposal(registry, candidate, action, expires_at=expires_at)`로 새 판단 파일을 만들고 `authorize(registry, actor, review)`로 별도 책임자가 해당 파일을 등록한다. `PROMOTE` 또는 `HOLD`는 승격 책임자가, `ROLLBACK`은 복귀 책임자가 맡는다.
+
+```powershell
+python -m motorclaimlab review-v2 --registry $registry --review $review --output $newReviewDir
+```
+
+참조 버전 변경은 로컬 등록부에만 기록된다. 승격은 모든 조건을 통과한 후보에만 허용하고, 복귀는 해당 승격 직전 참조로 한정한다. 기록된 승인으로 영수증을 다시 내보낼 때는 새 출력 폴더를 지정한다. 실제 서비스나 클라우드에는 적용되지 않는다.
+
+### 중단과 복구
+
+테스트 평가 전 실패라면 동일한 입력·설정에 `resume_of=candidate_id`를 지정한 새 승인이 필요하다. 평가 시작 후 실패한 경우에는 사용한 자료를 잠근 채 새 미래 자료를 준비한다. 프로세스가 강제 종료됐다면 관리자가 종료를 직접 확인하고 `recovery_proposal(registry, candidate_id, expected_state, expires_at=expires_at)`에 대해 별도 보류 승인을 받아야 한다. `RESERVED`와 `EVALUATING` 복구 시에만 종료 확인 후 `recover_candidate(registry, approval, process_stopped=True)`를 호출한다. 실패한 요청을 닫을 때는 현재 실패 상태에 맞는 별도 승인을 사용한다.
+
+### 검토 시 확인할 경계
 
 - **승인 전 적합 차단**. 기준 연구 재생 함수도 모델을 적합한다. 따라서 승인·대상·입력 범위·만료·열린 요청을 대조하기 전에는 번들과 원천 검증, 기간·중복 검사만 허용한다. 거부 테스트에서는 챔피언 재생과 후보 적합 호출이 모두 0회여야 한다.
 - **계보와 기간 재사용 차단**. 같은 결정을 새 폴더에서 재실행하면 실행 시각에 따라 manifest가 달라진다. 승인된 단일 기준 번들과 안정적인 연구 계보를 함께 등록한다. 최초 경보 후 추가한 창, 정정 전 창, 이전 세대의 평가 자료도 새 홀드아웃에서 제외한다. 관측·그룹 키와 결과 가용 시각을 모두 확인한다.

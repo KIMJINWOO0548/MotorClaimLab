@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';
+ base-uri 'none'; form-action 'none'">
+<title>고액 청구 모니터링 · MotorClaimLab</title><style>
+*{box-sizing:border-box}
+:root{--bg:#f3f6fa;--nav:#101f31;--ink:#142638;--sub:#52677b;--line:#dee5ed;--aqua:#007765;
+ --mint:#68f2d2;--hot:#b54220;--side:218px;--pad:clamp(22px,3.25vw,56px);--radius:16px}
+html{font:100%/1.5 "Segoe UI",system-ui,"Malgun Gothic",sans-serif;background:var(--bg);
+ color:var(--ink);font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere}
+body,h1,h2,h3,p,figure,fieldset{margin:0}
+a{color:inherit;text-decoration:none}
+a:hover{color:var(--aqua)}
+:focus-visible{outline:3px solid #e56327;outline-offset:4px}
+::selection{background:#a4eadc;color:#063733}
+[id]{scroll-margin-top:24px}
+.icon{flex:none;vertical-align:middle;width:1.24em;height:1.24em}
+.sr,.skip:not(:focus),input[type=radio]{position:absolute;width:1px;height:1px;padding:0;
+ overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skip:focus{position:fixed;left:12px;top:12px;background:#fff;padding:12px;z-index:9}
+aside{display:flex;flex-direction:column;position:fixed;inset:0 auto 0 0;width:var(--side);
+ color:#d5dfe9;background:var(--nav);overflow-y:auto;z-index:2}
+.logo{display:flex;align-items:center;gap:10px;font:700 18px/1.15 "Segoe UI",system-ui,sans-serif;
+ letter-spacing:-.6px;padding:30px 20px 24px;color:white}
+.logo svg{width:33px;height:33px;flex:none}
+.logo b{color:var(--mint)}
+aside nav{padding:0 13px}
+aside h2{font-size:12px;letter-spacing:.06em;color:#a4b6c9;margin:28px 15px 12px;font-weight:650}
+aside a{display:flex;gap:14px;align-items:center;padding:13px 15px;border-radius:9px;
+ margin:4px 0;font-weight:600;font-size:14px;letter-spacing:-.02em}
+aside a:hover{background:#213448;color:white}
+aside a .icon{font-size:16px}
+aside .arrow{margin-left:auto;font-size:14px}
+body:not(:has(main :target,main section:focus-within)) .home,
+body:has(#trend:focus-within) a.history,body:has(#policies:focus-within) a.strategy,
+body:has(#drift:focus-within) a.inputs,body:has(#limits:focus-within) a.source,
+body:not(:has(section:focus-within)):has(#trend:target) a.history,
+body:not(:has(section:focus-within)):has(#policies:target) a.strategy,
+body:not(:has(section:focus-within)):has(#drift:target) a.inputs,
+body:not(:has(section:focus-within)):has(#limits:target) a.source{
+ background:#204649;color:#7dffe0}
+body:has(.hero:focus-within) a.home{background:#204649;color:#7dffe0}
+.side-end{margin-top:auto;padding-top:32px;color:#a7b9ca;font-size:12px}
+.road{display:block;width:100%;height:auto}
+.side-end p{padding:17px 24px 26px;line-height:1.8}
+.side-end b{display:block;color:#e2eaf1;font-size:13px}
+main{margin-left:var(--side)}
+.inside{max-width:1500px;margin:auto;padding:0 var(--pad)}
+.topbar{background:#fff;padding-block:6px;border-bottom:1px solid var(--line)}
+.topbar .inside,.row,.by,.actions{display:flex;align-items:center;
+ justify-content:space-between;gap:12px}
+.topbar .inside{min-height:50px;color:var(--sub);font-size:13px}
+.by,.actions{justify-content:flex-start;gap:9px}
+.by strong{color:#243a52}
+.actions{flex-wrap:wrap}
+.sample{display:inline-flex;align-items:center;gap:6px;font-weight:650;font-size:12px;
+ padding:5px 10px;border-radius:6px;background:#edf2f7;color:#43566a}
+.topbar a,.go{display:inline-flex;align-items:center;gap:6px;font-weight:650}
+.topbar a{padding:9px 0 9px 12px}
+.heading{margin:31px 0 23px}
+h1,h2,h3{line-height:1.32;letter-spacing:-.045em}
+h1{font-size:clamp(26px,2.25vw,36px)}
+h2{font-size:19px}
+h3{font-size:16px}
+.heading .by{flex-wrap:wrap;gap:13px}
+.heading p,.muted{color:var(--sub);font-size:14px;margin-top:7px}
+.dates{font-size:13px;font-weight:600;color:#394e61;display:flex;gap:8px;align-items:center}
+.dates .icon{font-size:16px}
+.flag{display:inline-flex;gap:6px;align-items:center;padding:5px 10px;border-radius:20px;
+ font-size:12px;line-height:1.4;font-weight:700;white-space:nowrap}
+.flag:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.flag.s0{color:#006957;background:#dcf6ed}
+.flag.s1{color:#885006;background:#fff1cc}
+.flag.s2{color:#ab3719;background:#ffebe4}
+.hero{display:grid;grid-template-columns:minmax(0,1.84fr) minmax(300px,1fr);gap:20px}
+.panel{min-width:0;background:#fff;border:1px solid var(--line);border-radius:var(--radius);
+ box-shadow:0 3px 6px #142e4604,0 1px 2px #142e4605;overflow:hidden}
+.chart,.load{padding:23px 26px}
+.chart{color:#f6fcff;background:#123148;border-color:#123148;
+ display:flex;flex-direction:column;position:relative}
+.chart h2{color:#e4f0f8;font-size:16px;font-weight:600;letter-spacing:-.02em}
+.toggle{display:inline-flex;padding:3px;background:#eef2f6;border-radius:9px;gap:2px;font-size:12px;
+ font-weight:650;color:#536478;flex:none}
+.toggle label{padding:6px 12px;cursor:pointer;border-radius:6px;line-height:1.55}
+.toggle label:hover{background:#dae7ec;color:#123148}
+.toggle input:checked+label{color:#123148;background:#fff;box-shadow:0 1px 3px #112b4421}
+.toggle input:focus-visible+label{outline:3px solid #df642c;outline-offset:2px}
+.chart .toggle{background:#0b2235;color:#c7d9e6}
+.chart .toggle label:hover{background:#33546a;color:#fff}
+.chart .toggle input:checked+label{color:var(--mint);background:#295069}
+.amount{display:flex;align-items:baseline;gap:13px;line-height:1.22;margin-top:7px;flex-wrap:wrap}
+.amount b{font-size:clamp(35px,3.5vw,52px);letter-spacing:-.045em;line-height:1.2}
+.amount span{font-weight:600;font-size:14px;color:#ffb49b}
+.plot{position:relative;margin:32px 18px 26px 45px;flex:1;min-height:147px}
+.plot svg{width:100%;height:100%;position:absolute;inset:0;overflow:visible}
+.tick,.point,.xtick{position:absolute;white-space:nowrap;font-size:12px;color:#b7cbdb}
+.fill{position:absolute;inset:0;background:linear-gradient(#48efcd66,#48efcd03)}
+.tick{right:calc(100% + 14px);transform:translateY(-50%);line-height:1}
+.xtick{top:calc(100% + 12px);transform:translateX(-50%)}
+.point{font-weight:650;color:#fff;font-size:13px;transform:translate(-50%,-188%);line-height:1}
+.plot svg+.xtick+.mark+.point{transform:translate(-13%,-188%)}
+.point.last{color:var(--mint)}
+.mark{position:absolute;transform:translate(-50%,-50%);width:10px;height:10px;background:#123148;
+ border:2.5px solid var(--mint);border-radius:50%}
+.mark.last{background:var(--mint);box-shadow:0 0 0 6px #6bf2ce26}
+.chart .axis-note{font-size:12px;margin-top:17px;color:#bed1de}
+.alt,.chart:has(#change:checked) .primary,#policies:has(#reviews:checked) .primary,
+#drift .p1,#drift .p2{display:none}
+.chart:has(#change:checked) .alt,#policies:has(#reviews:checked) .alt{display:block}
+.chart .primary,.chart .alt{flex:1;flex-direction:column}
+.chart .primary,.chart:has(#change:checked) .alt{display:flex}
+.load{display:flex;flex-direction:column;align-items:stretch}
+.load h2{font-size:17px}
+.go{font-size:13px;color:var(--aqua);padding:5px 0}
+.go:hover{text-decoration:underline}
+.dial{position:relative;width:min(242px,97%);margin:20px auto 11px}
+.dial svg{display:block;width:100%}
+.dial strong,.dial small{position:absolute;left:0;right:0;text-align:center}
+.dial strong{font-size:clamp(31px,2.65vw,43px);letter-spacing:-.05em;bottom:20%}
+.dial small{bottom:5%;color:var(--sub);font-weight:600;font-size:12px}
+.volumes{text-align:center;font-size:14px;font-weight:600}
+.volumes span{color:#627587}
+.volumes span:after{content:" → ";white-space:pre;margin-inline:7px}
+.excess{display:flex;align-items:center;justify-content:center;gap:8px;background:#fff0e9;
+ padding:10px;border-radius:8px;color:#a83b19;font-size:14px;margin-top:auto;font-weight:600}
+.excess.ok{background:#e2f6ef;color:var(--aqua)}
+.load .muted{text-align:center;font-size:12px;margin:5px 0 16px}
+.sheet{margin-top:22px;padding:22px 25px}
+.sheet .row{margin-bottom:16px}
+table{width:100%;border-collapse:collapse;font-size:14px;text-align:right}
+th,td{padding:15px 10px;border-bottom:1px solid #e6ebf1}
+th{font-weight:650;text-align:left}
+thead th{font-size:12px;font-weight:600;color:var(--sub);background:#f5f8fb;text-align:right;
+ border-bottom:0;padding-block:11px}
+thead th:first-child{text-align:left;border-radius:6px 0 0 6px}
+thead th:last-child{border-radius:0 6px 6px 0}
+tbody tr:last-child>*{border:0}
+tbody tr:hover{background:#f8fafc}
+td a,th a{display:inline-flex;align-items:center;gap:7px}
+th a:hover{text-decoration:underline}
+td strong{font-size:15px;font-weight:700}
+td small,th small{font-size:12px;color:var(--sub);font-weight:400}
+th small{margin-left:13px}
+td small{display:block;margin-top:4px}
+td.rise{color:var(--hot);font-weight:650}
+td .arrow{margin-left:8px;color:#718198}
+.track{position:relative;width:100%;height:22px;min-width:110px}
+.track>*{position:absolute;top:50%;transform:translateY(-50%)}
+.track i{height:5px;background:#7dd6c4;border-radius:4px}
+.track b{background:#087664;border-radius:50%;width:10px;height:10px;margin-left:-5px}
+.track span{height:22px;border-left:1px dashed #66788b}
+td.rise+.interval i{background:#ffb18e}
+td.rise+.interval b{background:#c24d28}
+.sheet .muted{font-size:13px}
+#trend p.muted{padding:14px 10px 1px;border-top:1px solid var(--line);margin-top:0}
+#trend .row .muted{margin:0}
+#trend .muted .icon{margin-right:6px}
+#policies .selected{background:#ecf9f5}
+#policies .selected th{color:var(--aqua)}
+.meter{display:inline-block;width:100%;height:9px;background:#e8eef5;border-radius:4px;position:relative}
+.meter i{display:block;border-radius:4px;height:100%;background:#7194ac}
+.meter.over i{background:#d86b40}
+.selected .meter i{background:var(--aqua)}
+.meter b{position:absolute;border-left:2px solid #963b1e;height:17px;top:-4px}
+#drift:has(#p1:checked) .p1,#drift:has(#p2:checked) .p2{display:block}
+#drift:has(#p1:checked) .p3,#drift:has(#p2:checked) .p3{display:none}
+#drift tbody :is(td,th){padding-block:9px}
+details{border-top:1px solid var(--line);padding:.9rem 0}
+summary{cursor:pointer;font-weight:650;color:#28485b}
+details p{color:#506274;font-size:14px;margin-top:8px;max-width:80ch;line-height:1.8}
+#limits h2{margin-bottom:16px}
+footer{font-size:12px;color:var(--sub);padding:22px 0 36px;display:flex;
+ justify-content:space-between;gap:8px}
+@media(prefers-reduced-motion:no-preference){
+ html{scroll-behavior:smooth}a,label{transition:color .14s,background-color .14s}
+}
+@media(max-width:1199px){
+ :root{--side:192px;--pad:23px}
+ .logo{font-size:16px;gap:7px;padding-inline:16px}
+ aside a{padding-inline:11px;gap:10px}
+ .chart,.load,.sheet{padding:20px}
+ .hero{gap:16px}
+ th small{display:block;margin-left:0}
+}
+@media(max-width:1020px){
+ :root{--side:0px}
+ aside{position:static;width:auto;flex-direction:row;align-items:center;justify-content:space-between;
+ padding-inline:var(--pad);gap:12px;flex-wrap:wrap}
+ .side-end,aside h2,.topbar .by,aside a .icon{display:none}
+ .logo{padding:12px 0}
+ aside nav{display:flex;gap:6px;padding:0;flex-wrap:wrap}
+ aside a{padding:8px;font-size:13px}
+ .topbar .inside{min-height:44px;justify-content:end}
+ .heading{margin:20px 0}
+}
+@media(max-width:830px){
+ .hero{grid-template-columns:1fr}
+ .load{display:grid;grid-template-columns:1fr 1fr;align-items:center;column-gap:15px}
+ .load .row{grid-column:1/-1}.load .dial{grid-row:2/5;margin-bottom:0}
+ .volumes{align-self:end}.load .muted{margin-bottom:2px}.excess{margin-top:4px;align-self:start}
+ .sheet{margin-top:16px}
+ .heading{align-items:start;flex-direction:column}
+ .plot{min-height:145px}
+}
+@media(max-width:675px){
+ :root{--pad:16px;--radius:13px}
+ aside{position:relative;gap:0;padding-bottom:8px}
+ aside nav{width:100%;display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
+ aside a{margin:0;padding:10px 3px;font-size:12px;justify-content:center}
+ aside .source{position:absolute;top:10px;right:16px;padding-inline:6px}
+ aside a[href$=".html"]{grid-column:span 2;color:#99e4d4}
+ .topbar{display:none}
+ .heading .by{gap:8px}
+ h1{font-size:23px}.heading p{font-size:13px}
+ .heading .dates{font-size:12px}
+ .hero,.by{gap:12px}
+ .chart,.load,.sheet{padding:17px}
+ .chart h2{font-size:14px}.chart .row{gap:6px;flex-wrap:wrap}
+ .toggle label{padding:6px 9px}
+ .plot{min-height:125px;margin:30px 18px 22px 33px}
+ .point,.xtick,.tick{font-size:12px}
+ .tick{right:calc(100% + 8px)}
+ .amount b{font-size:34px}
+ .amount span{font-size:12px}
+ .dial strong{font-size:clamp(24px,6vw,32px)}
+ .sheet h2,.load h2{font-size:17px}
+ .load .dial{margin-top:12px}
+ .load .volumes span{display:block;font-size:12px}
+ .load .volumes span:after{display:none}
+ .load .volumes{font-size:13px}
+ .load .muted{font-size:12px}
+ .excess{font-size:12px;padding:6px;gap:4px}
+ .sheet .row{align-items:flex-start;flex-wrap:wrap;margin-bottom:10px}
+ .flag{font-size:12px;padding-inline:7px}
+ .interval,thead th.interval,td.ticks{display:none}
+ th,td{padding:12px 4px;font-size:12px}
+ td strong{font-size:13px}
+ th small,td small{font-size:12px}
+ #trend table,#trend tbody,#trend tr{display:block}
+ #trend tr{display:grid;grid-template-columns:auto auto 1fr;gap:9px 8px;align-items:center;
+ border-top:1px solid var(--line);padding-block:12px}
+ #trend thead{display:none}
+ #trend th,#trend td{padding:0;border:0}
+ #trend td:last-child{grid-row:1;grid-column:3}
+ #trend td:last-child .arrow{margin-left:0}
+ #trend th{grid-column:1/3}
+ #trend th small{display:inline;margin-left:7px}
+ #trend .number:before{content:"비용 ";color:var(--sub)}
+ #trend .number{justify-self:start}
+ #trend td small{margin:0}
+ #trend p.muted{padding-inline:0}
+ .sheet .muted{font-size:12px}
+ .load .dial small{display:none}
+ td .meter{height:7px}
+ footer{flex-wrap:wrap}
+}
+@media(max-width:390px){
+ .load{column-gap:6px}.dial strong{font-size:21px}.load .dial small{display:none}
+ .dial strong{bottom:-3%}.load .dial{margin:0}.excess .icon{display:none}
+ .chart h2{font-size:13px}.chart{padding:14px}.chart .row{gap:4px}
+ .heading .flag{padding:4px 6px;font-size:12px}
+ .toggle label{font-size:12px;padding-inline:6px}
+ .sheet{padding:14px}.point{font-size:12px}
+ .load{padding:14px}.excess{font-size:12px;text-align:center;text-wrap:balance}
+ h1{font-size:21px}.heading .by{gap:5px}
+ th,td{padding-inline:2px}
+ #trend tr{gap:9px 4px}
+}
+@media print{
+ :root{--side:0;--pad:0}
+ html{background:white;font-size:10pt;print-color-adjust:exact}
+ aside,.topbar,footer,.toggle,.go{display:none}
+ caption.sr{position:static;clip-path:none;width:auto;height:auto}
+ .panel{break-inside:avoid}
+ .sheet{margin-top:12px}
+ details::details-content{content-visibility:visible}
+}
+</style></head>
+<body><a class="skip" href="#overview">본문 바로가기</a><aside><div class="logo"><svg viewBox="0 0 36 36" aria-hidden="true">
+ <path fill="#69edcf" d="M0 30 9 6h6l3 11 7-11h6l5 24h-7l-3-14-10 15-5-14-5 13Z"/>
+ </svg><span>MotorClaim<b>Lab</b></span></div><nav aria-label="연구 메뉴"><h2>분석 메뉴</h2><a class="home" href="#overview"><svg aria-hidden="true" class="icon home" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>검증 개요</a><a class="history" href="#trend"><svg aria-hidden="true" class="icon history" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>기간별 감시</a><a class="strategy" href="#policies"><svg aria-hidden="true" class="icon strategy" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16M8 16v-5m5 5V5m5 11V8"/></svg>조사 정책</a><a class="inputs" href="#drift"><svg aria-hidden="true" class="icon inputs" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h8m4 0h4M4 17h4m4 0h8M12 4h4v6h-4zM8 14h4v6H8z"/></svg>입력 분포</a><a class="source" href="#limits"><svg aria-hidden="true" class="icon source" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3H5v18h14V9l-6-6h-3m3 0v6h6M9 13h6m-6 4h6"/></svg>연구 정보</a></nav><div class="side-end"><svg viewBox="0 0 225 105" class="road" aria-hidden="true" fill="none">
+ <g stroke="#294057">
+ <path d="M-5 94h238M5 84h200M23 75h158M100 65l-130 51M135 65l84 48M110 64
+   l-41 46M124 68l17 41"/>
+ <path d="m0 61 65-36 30 11 43-25 94 44M0 54l43-26 18 1 20-8 47 17 13-3 37 10 47-21"/></g>
+ <g stroke="#76aea9" stroke-width="1.35" stroke-linejoin="round">
+ <path fill="#11293b" d="M20 73l3-13 9-4 25-5 31-17q7-4 30-4 15 0 28 6
+   l24 12 25 7 10 8 1 10-9 4H24Z"/>
+ <path d="M68 50 93 36q4-2 15-2l-2 15Zm45-16 1 15 45-1-18-10q-6-3-28-4ZM23 62
+   l20-3M185 57l17 7-17-2-6-5zm-111 4 70-5M79 72h61m-30-21v20
+   m7-18h7"/>
+ <g fill="#101f31"><circle cx="53" cy="74" r="13"/><circle cx="167" cy="74" r="13"/>
+ <circle cx="53" cy="74" r="7"/><circle cx="167" cy="74" r="7"/></g></g></svg><p><b>자동차보험 청구 연구</b>MotorClaimLab &nbsp; / &nbsp; v2</p></div></aside><main id="overview"><div class="topbar"><div class="inside"><div class="by"><svg aria-hidden="true" class="icon layers" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>모델 검증 <svg aria-hidden="true" class="icon right" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg><strong>고액 청구</strong></div><div class="actions"><span class="sample">합성 데이터</span><a href="#limits"><svg aria-hidden="true" class="icon info" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18M12 11v5m0-9v.5"/></svg>연구 정보</a></div></div></div><div class="inside"><div class="row heading"><div><div class="by"><h1>고액 청구 모니터링</h1><span class="flag s2">재학습 요청</span></div><p>합성 청구의 조사 비용과 모델 성능을 검증합니다.</p></div><div class="dates"><svg aria-hidden="true" class="icon calendar" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v16H4zM4 10h16M8 3v4m8-4v4"/></svg>2023.06.30 – 2023.10.27</div></div><div class="hero"><section class="panel chart"><div class="row"><h2>청구 1,000건당 비용</h2><div class="toggle" role="radiogroup" aria-label="비용 그래프 기준"><input type="radio" name="measure" id="total" checked><label for="total">가정 비용</label><input type="radio" name="measure" id="change"><label for="change">기준 대비</label></div></div><div class="primary"><div class="amount"><b>4,531</b><span>기준 대비 +3,594</span></div><div class="plot" role="img" aria-label="기준 937 · 1차 949 · 2차 2,158 · 3차 4,531"><span class="tick" style="top:100.000%">0</span><span class="tick" style="top:75.000%">1,250</span><span class="tick" style="top:50.000%">2,500</span><span class="tick" style="top:25.000%">3,750</span><span class="tick" style="top:0.000%">5,000</span><div class="fill" style="clip-path:polygon(0 100%,0.0000% 81.2600%,33.3333% 81.0200%,66.6667% 56.8400%,100.0000% 9.3800%,100% 100%)"></div><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M0 0H100M0 25H100M0 50H100M0 75H100M0 100H100" vector-effect="non-scaling-stroke" stroke="#345067"/><polyline points="0.0000,81.2600 33.3333,81.0200 66.6667,56.8400 100.0000,9.3800" vector-effect="non-scaling-stroke" stroke="#68f2d2" stroke-width="3" stroke-linejoin="round" fill="none"/></svg><span class="xtick" style="left:0.0000%">기준</span><i class="mark" style="left:0.0000%;top:81.2600%"></i><b class="point" style="left:0.0000%;top:81.2600%">937</b><span class="xtick" style="left:33.3333%">1차</span><i class="mark" style="left:33.3333%;top:81.0200%"></i><b class="point" style="left:33.3333%;top:81.0200%">949</b><span class="xtick" style="left:66.6667%">2차</span><i class="mark" style="left:66.6667%;top:56.8400%"></i><b class="point" style="left:66.6667%;top:56.8400%">2,158</b><span class="xtick" style="left:100.0000%">3차</span><i class="mark last" style="left:100.0000%;top:9.3800%"></i><b class="point last" style="left:100.0000%;top:9.3800%">4,531</b></div></div><div class="alt"><div class="amount"><b>+3,594</b><span>기준 비용 937</span></div><div class="plot" role="img" aria-label="기준 0 · 1차 12 · 2차 1,221 · 3차 3,594"><span class="tick" style="top:100.000%">0</span><span class="tick" style="top:75.000%">900</span><span class="tick" style="top:50.000%">1,800</span><span class="tick" style="top:25.000%">2,700</span><span class="tick" style="top:0.000%">3,600</span><div class="fill" style="clip-path:polygon(0 100%,0.0000% 100.0000%,33.3333% 99.6667%,66.6667% 66.0833%,100.0000% 0.1667%,100% 100%)"></div><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M0 0H100M0 25H100M0 50H100M0 75H100M0 100H100" vector-effect="non-scaling-stroke" stroke="#345067"/><polyline points="0.0000,100.0000 33.3333,99.6667 66.6667,66.0833 100.0000,0.1667" vector-effect="non-scaling-stroke" stroke="#68f2d2" stroke-width="3" stroke-linejoin="round" fill="none"/></svg><span class="xtick" style="left:0.0000%">기준</span><i class="mark" style="left:0.0000%;top:100.0000%"></i><b class="point" style="left:0.0000%;top:100.0000%">0</b><span class="xtick" style="left:33.3333%">1차</span><i class="mark" style="left:33.3333%;top:99.6667%"></i><b class="point" style="left:33.3333%;top:99.6667%">+12</b><span class="xtick" style="left:66.6667%">2차</span><i class="mark" style="left:66.6667%;top:66.0833%"></i><b class="point" style="left:66.6667%;top:66.0833%">+1,221</b><span class="xtick" style="left:100.0000%">3차</span><i class="mark last" style="left:100.0000%;top:0.1667%"></i><b class="point last" style="left:100.0000%;top:0.1667%">+3,594</b></div></div></section><section class="panel load"><div class="row"><h2>조사 한도 사용률</h2><a href="#policies" class="go">정책 비교 <svg aria-hidden="true" class="icon arrow" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></div><div class="dial"><svg viewBox="0 0 240 126" aria-hidden="true" fill="none"><g stroke-width="17"><path d="M14 119a106 106 0 0 1 212 0" stroke="#edf1f5"/><path d="M14 119a106 106 0 0 1 212 0" stroke="#f4774b" pathLength="100" stroke-dasharray="100.0000 101"/><path d="M14 119a106 106 0 0 1 212 0" stroke="#0a9d86" pathLength="100" stroke-dasharray="95.5414 101"/></g><path d="M1 119h26" transform="rotate(171.9745 120 119)" stroke="#233c50" stroke-width="2.6"/></svg><strong>104.7%</strong><small>테스트 조사량 / 한도</small></div><div class="volumes"><span>검증 299건</span>테스트 314건</div><p class="muted">검증 임계치 고정</p><div class="excess"><svg aria-hidden="true" class="icon alert" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 4.3 2.5 18A2 2 0 0 0 4.2 21h15.6a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0M12 10v4m0 3v.3"/></svg>한도 300건 · 14건 초과</div></section></div><section id="trend" class="panel sheet"><div class="row"><h2>기간별 감시</h2><span class="muted">기준 대비 비용 차이 · 95% 구간</span></div><table><caption class="sr">합성 청구 1,000건당 가정 비용과 기준 대비 차이</caption><thead><tr><th>감시 기간</th><th>가정 비용</th><th>기준 대비</th><th class="interval" style="width:20%">차이와 구간</th><th>95% 구간</th><th>판정</th></tr></thead><tbody><tr><th scope="row">1차 감시<small>06.30 – 08.08</small></th><td class="number"><strong>949</strong></td><td class=""><span class="sr">기준 대비 </span>+12</td><td class="interval"><div class="track" aria-hidden="true"><span style="left:7.4977%"></span><i style="left:4.0000%;width:7.4937%"></i><b style="left:7.7701%"></b></div></td><td><small><span class="sr">95% 구간 </span>[-154.1, 176.05]</small></td><td><span class="flag s0">기준 충족</span></td></tr><tr><th scope="row">2차 감시<small>08.09 – 09.17</small></th><td class="number"><strong>2,158</strong></td><td class="rise"><span class="sr">기준 대비 </span>+1,221</td><td class="interval"><div class="track" aria-hidden="true"><span style="left:7.4977%"></span><i style="left:29.8767%;width:10.0143%"></i><b style="left:35.2118%"></b></div></td><td><small><span class="sr">95% 구간 </span>[985.95, 1,427.15]</small></td><td><span class="flag s1">성능 저하 검토</span></td></tr><tr><th scope="row">3차 감시<small>09.18 – 10.27</small></th><td class="number"><strong>4,531</strong></td><td class="rise"><span class="sr">기준 대비 </span>+3,594</td><td class="interval"><div class="track" aria-hidden="true"><span style="left:7.4977%"></span><i style="left:81.1244%;width:14.8756%"></i><b style="left:89.0738%"></b></div></td><td><small><span class="sr">95% 구간 </span>[3,243.78, 3,899.15]</small></td><td><span class="flag s2">재학습 요청</span></td></tr></tbody></table><p class="muted"><svg aria-hidden="true" class="icon info" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18M12 11v5m0-9v.5"/></svg>두 기간 연속 성능 저하로 재학습을 요청했습니다. 모델은 변경되지 않았습니다.</p></section><section id="policies" class="sheet panel"><div class="row"><h2>조사 정책 비교</h2><div class="toggle" role="radiogroup" aria-label="정책 비교 지표"><input type="radio" name="comparison" id="costs" checked><label for="costs">가정 비용</label><input type="radio" name="comparison" id="reviews"><label for="reviews">조사량</label></div></div><div class="primary"><table><caption class="sr">테스트 정책별 가정 비용</caption><thead><tr><th>정책</th><th class="interval" style="width:32%"></th><th>가정 비용</th><th>미탐</th><th>오탐</th><th>한도</th></tr></thead><tbody><tr class=""><th scope="row">고정 0.5</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:83.2609%"></i></span></td><td><strong>1,532</strong></td><td>146</td><td>34</td><td><span class="flag s0">이내</span></td></tr><tr class=""><th scope="row">이론 임계치</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:41.3587%"></i></span></td><td><strong>761</strong></td><td>24</td><td>361</td><td><span class="flag s2">초과</span></td></tr><tr class="selected"><th scope="row">비용 최적</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:50.7609%"></i></span></td><td><strong>934</strong></td><td>62</td><td>192</td><td><span class="flag s2">초과</span></td></tr><tr class=""><th scope="row">F1 최적</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:51.7935%"></i></span></td><td><strong>953</strong></td><td>66</td><td>175</td><td><span class="flag s0">이내</span></td></tr><tr class=""><th scope="row">모두 조사</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:54.3478%"></i></span></td><td><strong>1,000</strong></td><td>0</td><td>816</td><td><span class="flag s2">초과</span></td></tr><tr class=""><th scope="row">조사 없음</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:100.0000%"></i></span></td><td><strong>1,840</strong></td><td>184</td><td>0</td><td><span class="flag s0">이내</span></td></tr></tbody></table></div><div class="alt"><table><caption class="sr">테스트 정책별 조사량</caption><thead><tr><th>정책</th><th class="interval" style="width:32%"></th><th>조사량</th><th>미탐</th><th>오탐</th><th>한도</th></tr></thead><tbody><tr class=""><th scope="row">고정 0.5</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:7.2000%"></i><b style="left:30.0000%"></b></span></td><td><strong>72</strong></td><td>146</td><td>34</td><td><span class="flag s0">이내</span></td></tr><tr class=""><th scope="row">이론 임계치</th><td class="ticks"><span class="meter over" aria-hidden="true"><i style="width:52.1000%"></i><b style="left:30.0000%"></b></span></td><td><strong>521</strong></td><td>24</td><td>361</td><td><span class="flag s2">초과</span></td></tr><tr class="selected"><th scope="row">비용 최적</th><td class="ticks"><span class="meter over" aria-hidden="true"><i style="width:31.4000%"></i><b style="left:30.0000%"></b></span></td><td><strong>314</strong></td><td>62</td><td>192</td><td><span class="flag s2">초과</span></td></tr><tr class=""><th scope="row">F1 최적</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:29.3000%"></i><b style="left:30.0000%"></b></span></td><td><strong>293</strong></td><td>66</td><td>175</td><td><span class="flag s0">이내</span></td></tr><tr class=""><th scope="row">모두 조사</th><td class="ticks"><span class="meter over" aria-hidden="true"><i style="width:100.0000%"></i><b style="left:30.0000%"></b></span></td><td><strong>1,000</strong></td><td>0</td><td>816</td><td><span class="flag s2">초과</span></td></tr><tr class=""><th scope="row">조사 없음</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:0.0000%"></i><b style="left:30.0000%"></b></span></td><td><strong>0</strong></td><td>184</td><td>0</td><td><span class="flag s0">이내</span></td></tr></tbody></table></div><p class="muted">검증에서 선택한 비용 최적 정책을 강조했습니다. 테스트 청구 1,000건 · 조사 한도 300건 · 미탐 10, 조사 1의 가정 비용을 적용합니다.</p></section><section id="drift" class="sheet panel"><div class="row"><h2>입력 분포 변화</h2><div class="toggle" role="radiogroup" aria-label="입력 분포 감시 기간"><input type="radio" name="period" id="p1"><label for="p1">1차</label><input type="radio" name="period" id="p2"><label for="p2">2차</label><input type="radio" name="period" id="p3" checked><label for="p3">3차</label></div></div><div class="period p1"><table><caption class="sr">1차 감시 입력 분포</caption><thead><tr><th>항목</th><th class="interval" style="width:32%">PSI 주의 기준 0.10</th><th>PSI</th><th>KS 거리</th><th>경보 기준</th></tr></thead><tbody><tr><th scope="row">운전자 연령</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:16.6929%"></i><b style="left:100.0000%"></b></span></td><td>0.0167</td><td>0.0290</td><td>이내</td></tr><tr><th scope="row">차량 연식</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:18.1043%"></i><b style="left:100.0000%"></b></span></td><td>0.0181</td><td>0.0320</td><td>이내</td></tr><tr><th scope="row">차량 출력</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:7.1942%"></i><b style="left:100.0000%"></b></span></td><td>0.0072</td><td>0.0280</td><td>이내</td></tr><tr><th scope="row">할인·할증 등급</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:27.3349%"></i><b style="left:100.0000%"></b></span></td><td>0.0273</td><td>0.0550</td><td>이내</td></tr><tr><th scope="row">도시화 구분</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:9.0710%"></i><b style="left:100.0000%"></b></span></td><td>0.0091</td><td>해당 없음</td><td>이내</td></tr><tr><th scope="row">인구 밀도</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:11.0678%"></i><b style="left:100.0000%"></b></span></td><td>0.0111</td><td>0.0220</td><td>이내</td></tr><tr><th scope="row">지역</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:0.7838%"></i><b style="left:100.0000%"></b></span></td><td>0.0008</td><td>해당 없음</td><td>이내</td></tr><tr><th scope="row">연료 종류</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:0.6747%"></i><b style="left:100.0000%"></b></span></td><td>0.0007</td><td>해당 없음</td><td>이내</td></tr><tr><th scope="row">차량 브랜드</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:0.2966%"></i><b style="left:100.0000%"></b></span></td><td>0.0003</td><td>해당 없음</td><td>이내</td></tr><tr><th scope="row">모델 점수</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:15.2331%"></i><b style="left:100.0000%"></b></span></td><td>0.0152</td><td>0.0470</td><td>이내</td></tr></tbody></table></div><div class="period p2"><table><caption class="sr">2차 감시 입력 분포</caption><thead><tr><th>항목</th><th class="interval" style="width:32%">PSI 주의 기준 0.10</th><th>PSI</th><th>KS 거리</th><th>경보 기준</th></tr></thead><tbody><tr><th scope="row">운전자 연령</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:7.5141%"></i><b style="left:100.0000%"></b></span></td><td>0.0075</td><td>0.0290</td><td>이내</td></tr><tr><th scope="row">차량 연식</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:8.7759%"></i><b style="left:100.0000%"></b></span></td><td>0.0088</td><td>0.0210</td><td>이내</td></tr><tr><th scope="row">차량 출력</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:14.0881%"></i><b style="left:100.0000%"></b></span></td><td>0.0141</td><td>0.0360</td><td>이내</td></tr><tr><th scope="row">할인·할증 등급</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:21.2689%"></i><b style="left:100.0000%"></b></span></td><td>0.0213</td><td>0.0380</td><td>이내</td></tr><tr><th scope="row">도시화 구분</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:6.3815%"></i><b style="left:100.0000%"></b></span></td><td>0.0064</td><td>해당 없음</td><td>이내</td></tr><tr><th scope="row">인구 밀도</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:13.8230%"></i><b style="left:100.0000%"></b></span></td><td>0.0138</td><td>0.0280</td><td>이내</td></tr><tr><th scope="row">지역</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:2.8758%"></i><b style="left:100.0000%"></b></span></td><td>0.0029</td><td>해당 없음</td><td>이내</td></tr><tr><th scope="row">연료 종류</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:9.9787%"></i><b style="left:100.0000%"></b></span></td><td>0.0100</td><td>해당 없음</td><td>이내</td></tr><tr><th scope="row">차량 브랜드</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:3.5103%"></i><b style="left:100.0000%"></b></span></td><td>0.0035</td><td>해당 없음</td><td>이내</td></tr><tr><th scope="row">모델 점수</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:16.4174%"></i><b style="left:100.0000%"></b></span></td><td>0.0164</td><td>0.0240</td><td>이내</td></tr></tbody></table></div><div class="period p3"><table><caption class="sr">3차 감시 입력 분포</caption><thead><tr><th>항목</th><th class="interval" style="width:32%">PSI 주의 기준 0.10</th><th>PSI</th><th>KS 거리</th><th>경보 기준</th></tr></thead><tbody><tr><th scope="row">운전자 연령</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:34.3026%"></i><b style="left:100.0000%"></b></span></td><td>0.0343</td><td>0.0430</td><td>이내</td></tr><tr><th scope="row">차량 연식</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:15.7339%"></i><b style="left:100.0000%"></b></span></td><td>0.0157</td><td>0.0280</td><td>이내</td></tr><tr><th scope="row">차량 출력</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:7.2953%"></i><b style="left:100.0000%"></b></span></td><td>0.0073</td><td>0.0250</td><td>이내</td></tr><tr><th scope="row">할인·할증 등급</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:16.7517%"></i><b style="left:100.0000%"></b></span></td><td>0.0168</td><td>0.0320</td><td>이내</td></tr><tr><th scope="row">도시화 구분</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:4.9560%"></i><b style="left:100.0000%"></b></span></td><td>0.0050</td><td>해당 없음</td><td>이내</td></tr><tr><th scope="row">인구 밀도</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:21.0572%"></i><b style="left:100.0000%"></b></span></td><td>0.0211</td><td>0.0250</td><td>이내</td></tr><tr><th scope="row">지역</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:9.8177%"></i><b style="left:100.0000%"></b></span></td><td>0.0098</td><td>해당 없음</td><td>이내</td></tr><tr><th scope="row">연료 종류</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:5.7617%"></i><b style="left:100.0000%"></b></span></td><td>0.0058</td><td>해당 없음</td><td>이내</td></tr><tr><th scope="row">차량 브랜드</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:0.6581%"></i><b style="left:100.0000%"></b></span></td><td>0.0007</td><td>해당 없음</td><td>이내</td></tr><tr><th scope="row">모델 점수</th><td class="ticks"><span class="meter" aria-hidden="true"><i style="width:21.0306%"></i><b style="left:100.0000%"></b></span></td><td>0.0210</td><td>0.0410</td><td>이내</td></tr></tbody></table></div><p class="muted">학습 자료와 비교한 분포 변화입니다. 입력과 점수의 분포가 비슷해도 실제 결과와 예측 사이의 차이는 커질 수 있습니다.</p></section><section id="limits" class="sheet panel"><h2>연구 정보</h2><p class="muted">합성 고액 청구 분류 실험입니다. 실제 손해액이나 절감 효과를 측정하지 않았습니다.</p><details><summary>비용과 성능 저하는 어떻게 읽나요?</summary><p>위 그래프의 기준은 별도 기준 기간의 가정 비용입니다. 95% 구간은 기준과 각 감시 기간의 비용 차이를 달력 블록으로 재표집한 결과입니다. 비용 증가가 100 이상이고 구간 하한이 0보다 크면 성능 저하로 봅니다. 검증 단계에서 고정한 여섯 규칙을 같은 테스트 자료에 적용했습니다.</p></details><details><summary>데이터와 검증 조건</summary><p>마지막 두 기간의 고액 발생 확률을 높인 모의 실험입니다. 시드 20261101 · 검증 세트에서 임계치 잠금 · 로지스틱 회귀 · 재표집 200회.</p><p>공개 화면에는 합성 집계만 담았습니다. 건별 설명은 로컬 실습에서 열 수 있습니다.</p></details></section><footer>MotorClaimLab · 교육용 모의 실험<a href="#overview">처음으로 ↑</a></footer></div></main></body></html>
