@@ -1,8 +1,10 @@
 """Render the v2 policy-proxy study from aggregate fields only."""
 
 from html import escape
+from math import isfinite
 from pathlib import Path
 
+from .decision import CostMatrix, Policy, _total_cost
 from .v2_bundle import write_bytes
 from .v2_ui import page
 
@@ -117,9 +119,10 @@ def _intro(results):
             "고정한 규칙을 적용했습니다."
         )
     unit = "같은 계약" if track == "policy_proxy" else "같은 달력 블록"
+    scope = "정책별 비용과 전체 정책 비교에서 " if len(results["scenarios"]) > 1 else ""
     method = (
         "이론 임계치는 점수가 잘 보정됐다고 가정합니다. "
-        "비용 차이는 같은 모델의 고정 0.5 정책 비용을 뺀 값입니다. "
+        f"{scope}비용 차이는 같은 모델의 고정 0.5 정책 비용을 뺀 값입니다. "
         f"테스트 구간은 모델과 정책을 고정한 뒤 두 정책에서 {unit}을 쌍으로 재표집한 결과입니다. "
         "모델을 다시 학습하거나 미래 환경이 바뀌면서 생길 수 있는 변동은 반영하지 않습니다."
     )
@@ -147,15 +150,54 @@ def _uncertainty(interval):
     return f"95% 쌍체 구간 {_interval(interval)}<br>{meaning}"
 
 
-def _rule(validation, test):
+def _rule_label(policy):
+    if policy["kind"] == "THRESHOLD":
+        return f"점수 ≥ {policy['threshold']!r}"
+    return {"NONE": "조사 없음", "ALL": "모두 조사"}[policy["kind"]]
+
+
+def _capacity(results, row):
+    """Distinguish the configured rule from the bound actually used on this sample."""
+    limit = row["max_reviews"]
+    state = "초과" if row["evaluation"]["capacity_breach"] else "이내"
+    config = results.get("config", {})
+    if "capacity" not in config:
+        # A bound equal to the sample size cannot tell us which rule was configured.
+        label = f"설정 미기록 · 적용 한도 {limit:,}건"
+        return label, label, state
+
+    capacity = config["capacity"]
+    size = results["metrics"][row["partition"]][row["model"]]["rows"]
+    if capacity is None:
+        if limit != size or row["evaluation"]["capacity_breach"]:
+            raise ValueError("Unlimited capacity conflicts with the recorded bound")
+        return "한도 없음", "한도 없음", None
+    if "max_reviews" in capacity:
+        configured = capacity["max_reviews"]
+        if limit != min(size, configured):
+            raise ValueError("Recorded capacity differs from the configured count")
+        if limit == configured:
+            return f"한도 {limit:,}건", limit, state
+        label = f"설정 한도 {configured:,}건 · 표본 상한 {limit:,}건"
+    else:
+        bps = capacity["max_review_rate_bps"]
+        if limit != size * bps // 10_000:
+            raise ValueError("Recorded capacity differs from the configured rate")
+        label = f"설정 비율 {bps / 100:g}% · 적용 한도 {limit:,}건"
+    return label, label, state
+
+
+def _rule(results, validation, test):
     policy = validation["policy"]
     if test["policy"] != policy:
         raise ValueError("Test policy differs from the validation lock")
-    rule = {"NONE": "조사 없음", "ALL": "모두 조사"}.get(policy["kind"])
-    if rule is None:
-        rule = f"점수 ≥ {policy['threshold']!r}"
+    rule = _rule_label(policy)
     metrics = test["evaluation"]
     breach = metrics["capacity_breach"]
+    validation_limit, _, _ = _capacity(results, validation)
+    test_limit, _, state = _capacity(results, test)
+    if state:
+        test_limit += f" {state}"
     interval = test["cost_difference_interval"]
     difference = (
         _value(interval["point"]) if interval and interval["point"] is not None else "산출 보류"
@@ -164,9 +206,9 @@ def _rule(validation, test):
         '<div class="rule"><p>검증에서 고정한 비용 최적 규칙</p>'
         f'<p class="cut"><strong>{rule}</strong></p>'
         f"<p>검증 조사 {validation['evaluation']['review_count']:,}건"
-        f" · 한도 {validation['max_reviews']:,}건</p>"
+        f" · {validation_limit}</p>"
         f'<p class="{"warning" if breach else ""}">테스트 조사 {metrics["review_count"]:,}건'
-        f" · 한도 {test['max_reviews']:,}건 {'초과' if breach else '이내'}</p>"
+        f" · {test_limit}</p>"
         f"<p>미탐 {metrics['fn']:,}건 · 오탐 {metrics['fp']:,}건</p>"
         f'<p class="delta">고정 0.5 대비 비용 차이 <strong>{difference}</strong></p>'
         f'<p class="note">{_uncertainty(interval)}</p></div>'
@@ -229,11 +271,114 @@ def _comparisons(results):
             f" <span>· {_MODEL[model]} · {_unit(severity)}당 "
             f"{escape(scenario['cost_unit'])}</span></h3>"
             '<div class="compare">'
-            + _rule(locked["validation"], locked["test"])
+            + _rule(results, locked["validation"], locked["test"])
             + _bars(test, scenario, severity)
             + "</div></article>"
         )
     return text + "</section>"
+
+
+def _locked_counts(row, policy, metric, limit):
+    """Require the same validation rule, partition totals and capacity before repricing."""
+    ev = row["evaluation"]
+    if not ev or row["policy"] != policy or ev.get("policy") != policy:
+        raise ValueError("Evaluated policy differs from the validation lock")
+    rule = Policy(**policy)
+    counts = tuple(ev[key] for key in ("tn", "fp", "fn", "tp"))
+    _, fp, fn, tp = counts
+    reviews = fp + tp
+    if (
+        not all(type(value) is int and value >= 0 for value in counts)
+        or sum(counts) != metric["rows"]
+        or fn + tp != metric["occurrence"]["positives"]
+        or reviews != ev["review_count"]
+        or (rule.kind == "NONE" and reviews != 0)
+        or (rule.kind == "ALL" and reviews != metric["rows"])
+        or row["max_reviews"] != limit
+        or ev["capacity_breach"] is not (reviews > limit)
+        or (row["partition"] == "validation" and reviews > limit)
+    ):
+        raise ValueError("Inconsistent sample or review counts for locked policy")
+    return counts
+
+
+def _sensitivity_tables(results):
+    """Price both locked actions under each row's own matrix, never across units."""
+    model = results["selected_model"]
+    scenarios = results["scenarios"]
+    severity = results["track"] == "claim_severity"
+    splits = ("validation", "test")
+    locks = {}
+    for row in results["comparisons"]:
+        split = row["partition"]
+        if row["model"] != model or row["strategy"] != "cost_optimal" or split not in splits:
+            continue
+        key = (split, row["scenario"])
+        if key in locks:
+            raise ValueError("Ambiguous locked policy")
+        locks[key] = row
+    keys = {(split, s["id"]) for split in splits for s in scenarios}
+    if len(keys) != len(scenarios) * 2 or keys != locks.keys():
+        raise ValueError("Missing or inconsistent policy scenarios")
+
+    def reviews(ev, limit):
+        count = ev["review_count"]
+        return f"{count:,}건" + (f" ({count - limit:,}건 초과)" if count > limit else "")
+
+    headers = (
+        "가정",
+        "단위",
+        "해당 규칙",
+        "기준 비용",
+        "해당 비용",
+        "차이",
+        "기준 조사",
+        "해당 조사",
+    )
+    for split in splits:
+        metric = results["metrics"][split][model]
+        denominator = metric["rows" if severity else "exposure"]
+        base = locks[split, scenarios[0]["id"]]
+        limit = base["max_reviews"]
+        if not isfinite(denominator) or denominator <= 0 or not 0 <= limit <= metric["rows"]:
+            raise ValueError("Invalid policy denominator or review capacity")
+
+        def amount(total, denominator=denominator):
+            rate = total / denominator * (1000 if severity else 100)
+            return f"{total} ({_value(rate) if isfinite(rate) else '산출 보류'})"
+
+        rows = []
+        for scenario in scenarios:
+            name, unit = scenario["id"], scenario["cost_unit"]
+            if not isinstance(unit, str) or not unit.strip():
+                raise ValueError("Missing scenario cost unit")
+            matrix = CostMatrix(*(scenario[key] for key in ("tn", "fp", "fn", "tp")))
+            row = locks[split, name]
+            policy = locks["validation", name]["policy"]
+            counts = _locked_counts(row, policy, metric, limit)
+            if not rows:
+                base_counts = counts
+            fixed = _total_cost(matrix, *base_counts)
+            current = _total_cost(matrix, *counts)
+            if current != row["evaluation"]["total_cost"]:
+                raise ValueError("Stored policy cost does not match its scenario")
+            rows.append(
+                (
+                    name,
+                    unit,
+                    _rule_label(policy),
+                    amount(fixed),
+                    amount(current),
+                    amount(current - fixed),
+                    reviews(base["evaluation"], limit),
+                    reviews(row["evaluation"], limit),
+                )
+            )
+        sample = f"{metric['rows']:,}건"
+        if not severity:
+            sample += f" · {_value(denominator)} 노출년"
+        label, _, _ = _capacity(results, base)
+        yield f"{_SPLIT[split]} · {sample} · 조사 {label}", headers, rows
 
 
 def _tables(results):
@@ -302,6 +447,7 @@ def _tables(results):
         if metrics is None:
             rows.append((*prefix, row["reason"], *(None,) * 10))
             continue
+        _, limit, state = _capacity(results, row)
         rule = policy["kind"]
         if rule == "THRESHOLD":
             rule = f"p ≥ {policy['threshold']!r}"
@@ -312,8 +458,8 @@ def _tables(results):
                 f"{metrics['tn']}/{metrics['fp']}/{metrics['fn']}/{metrics['tp']}",
                 metrics["review_count"],
                 f"{100 * metrics['review_rate']:.2f}%",
-                row["max_reviews"],
-                "초과" if metrics["capacity_breach"] else "이내",
+                limit,
+                state or "해당 없음",
                 metrics["total_cost"],
                 _rate(row, severity),
                 metrics["f1_reason"] or metrics["f1"],
@@ -353,13 +499,7 @@ def render_study(results: dict, output_dir: Path) -> dict[str, bytes]:
     identity = f"검증 결정 SHA-256 · {results['decision_digest']}"
     markdown = [f"# {title}", "", summary, "", identity, "", method, "", *limits, ""]
     nav = [("costs", "정책별 비용"), ("metrics", "모델과 보정"), ("evidence", "검증 기록")]
-    html = [
-        f'<p class="lead">{escape(summary)}</p>',
-        _comparisons(results),
-        '<section id="metrics"><h2>모델과 보정</h2>',
-        '<p class="note">표를 펼치면 모델별 수치와 표본 수를 확인할 수 있습니다. '
-        "넓은 표에서는 좌우 방향키로 열을 이동하세요.</p>",
-    ]
+    html = [f'<p class="lead">{escape(summary)}</p>']
 
     escapes = str.maketrans({char: "\\" + char for char in "\\|[]`"})
 
@@ -367,13 +507,14 @@ def render_study(results: dict, output_dir: Path) -> dict[str, bytes]:
         cells = [escape(_value(value)).translate(escapes) for value in row]
         return "| " + " | ".join(cells) + " |"
 
-    for caption, headers, rows in _tables(results):
-        markdown.extend([f"## {caption}", "", md_row(headers), md_row(["---"] * len(headers))])
+    def add_table(caption, headers, rows, *, collapsible):
+        level = "##" if collapsible else "###"
+        markdown.extend([f"{level} {caption}", "", md_row(headers), md_row(["---"] * len(headers))])
         markdown.extend(md_row(row) for row in rows)
         markdown.append("")
         html.append(
-            f"<details><summary>{escape(caption)}</summary>"
-            f'<div class="scroll" tabindex="0" role="region" aria-label="{escape(caption)}">'
+            (f"<details><summary>{escape(caption)}</summary>" if collapsible else "")
+            + f'<div class="scroll" tabindex="0" role="region" aria-label="{escape(caption)}">'
             f"<table><caption>{escape(caption)}</caption><thead><tr>"
         )
         html.extend(f'<th scope="col">{escape(header)}</th>' for header in headers)
@@ -384,7 +525,34 @@ def render_study(results: dict, output_dir: Path) -> dict[str, bytes]:
                 + "".join(f"<td>{escape(_value(value))}</td>" for value in row[1:])
                 + "</tr>"
             )
-        html.append("</tbody></table></div></details>")
+        html.append("</tbody></table></div>" + ("</details>" if collapsible else ""))
+
+    if len(results["scenarios"]) > 1:
+        cost_title = "비용 가정을 바꿨을 때"
+        model_name = _MODEL[results["selected_model"]]
+        nav.insert(0, ("sensitivity", cost_title))
+        note = (
+            f"검증 세트에서 {model_name}의 비용 최적 규칙을 가정별로 고정했습니다. "
+            "첫 행의 규칙이 기준입니다. 두 규칙에 같은 행의 비용과 단위를 적용했습니다. "
+            f"총비용 옆 괄호는 {_unit(results['track'] == 'claim_severity')}당 비용입니다. "
+            "차이는 해당 비용에서 기준 비용을 뺀 점추정치입니다. "
+            "테스트에서 정책을 다시 선택하지 않습니다."
+        )
+        html.append(f'<section id="sensitivity"><h2>{cost_title}</h2><p>{note}</p>')
+        markdown.extend([f"## {cost_title}", "", note, ""])
+        for table in _sensitivity_tables(results):
+            add_table(*table, collapsible=False)
+        html.append("</section>")
+    html.extend(
+        [
+            _comparisons(results),
+            '<section id="metrics"><h2>모델과 보정</h2>',
+            '<p class="note">표를 펼치면 모델별 수치와 표본 수를 확인할 수 있습니다. '
+            "넓은 표에서는 좌우 방향키로 열을 이동하세요.</p>",
+        ]
+    )
+    for table in _tables(results):
+        add_table(*table, collapsible=True)
     html.append('</section><section id="evidence"><h2>검증 기록과 해석 범위</h2>')
     html.append(f"<p>{escape(method)}</p>")
     html.extend(f'<p class="note">{escape(line)}</p>' for line in limits)

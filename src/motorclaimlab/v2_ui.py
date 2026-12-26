@@ -17,6 +17,8 @@ header{background:#101f31;color:#fff}
 .brand b{color:#69edcf}
 .mast .kind{color:#d4e0eb;font-size:.88rem}
 nav{gap:.35rem .5rem;font-weight:650;margin-block:1.15rem;font-size:.9rem}
+nav a,footer a,.case-log a{display:inline-flex;align-items:center;justify-content:center}
+a,summary{min-height:44pt;min-width:44pt}
 nav a{padding:.45rem .85rem;text-decoration:none;background:#e3eaf2;border-radius:.55rem}
 nav a:hover{background:#cdece6}
 a{color:#006855;text-underline-offset:.21em;text-decoration-thickness:.09em}
@@ -52,7 +54,7 @@ code{font:.9em/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 details{margin:.8rem 0;background:#fff;border:1px solid #dce4ec;border-radius:.7rem}
 details>*:not(summary){margin-inline:1rem}
 details>:last-child:not(summary){margin-bottom:1rem}
-summary{cursor:pointer;color:#123148;font-weight:650;padding:1rem;border-radius:.6rem}
+summary{cursor:pointer;color:#123148;font-weight:650;padding:1.2rem 1rem;border-radius:.6rem}
 summary:hover,details[open]>summary{background:#e0f2ef}
 .scroll{overflow:auto;scrollbar-color:#598581 #eef4f1;margin-block:1rem}
 table{background:#fff;width:100%;border-collapse:collapse;text-align:right;font-size:.91rem}
@@ -70,13 +72,19 @@ tbody tr:hover{background:#eff8f6}
  main>section{padding:1rem;margin-top:1.1rem} td,th{padding:.45rem .55rem}
  .case-readout{padding:.85rem}
 }
+@media screen and (max-width:48rem){
+ body :is(.mast span,.mast .kind,nav,code,table,.note,footer,.bars,.pan-hint,
+ .case-readout dt,.case-factor small,.case-log small){font-size:max(.95rem,15px)}
+}
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 @media print{
  header,.skip,nav,footer{display:none}
- html{font-size:10pt;color:#000;background:#fff}
+ html{font-size:11pt;color:#000;background:#fff}
+ code,table{font-size:13px}
+ summary{padding:.55rem 1rem;min-height:0}
  main{width:100%}h1,h2,h3,caption,summary{break-after:avoid}
  .scroll{overflow:visible} tr,figure{break-inside:avoid}
- td,th{padding:.25rem;white-space:normal}table{font-size:8pt;table-layout:fixed}
+ td,th{padding:.25rem;white-space:normal}table{table-layout:fixed}
  details::details-content{content-visibility:visible}
 }
 """
