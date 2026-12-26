@@ -175,6 +175,16 @@ def _apply(db, payload, approval, row, record, actor):
         _validate_rollback(db, row, payload, actor)
     else:
         _close_request(db, row, payload, record)
+    if action != "HOLD":
+        # Open requests cannot follow a retired model into another revision, even on rollback.
+        retired = db.execute(
+            "UPDATE gate_requests SET status='INVALIDATED' WHERE status='OPEN' AND "
+            "decision_id IN (SELECT decision_id FROM monitor_lineage WHERE track=?) "
+            "RETURNING request_id,decision_id",
+            (row["track"],),
+        ).fetchall()
+        for request_id, decision_id in retired:
+            _event(db, request_id, decision_id, "INVALIDATED")
     revision = payload["revision"] + int(action != "HOLD")
     state = {"PROMOTE": "PROMOTED", "HOLD": "CLOSED_HELD", "ROLLBACK": "ROLLED_BACK"}[action]
     db.execute(

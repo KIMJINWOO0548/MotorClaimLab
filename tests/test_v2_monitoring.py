@@ -75,10 +75,20 @@ def setup_study(track="temporal_frequency"):
 
 
 def monitor_files(
-    root, name, frame, *, start, history=(), track="temporal_frequency", replaces=None, extra=None
+    root,
+    name,
+    frame,
+    *,
+    start,
+    history=(),
+    track="temporal_frequency",
+    replaces=None,
+    extra=None,
+    as_of="2025-01-01T00:00:00Z",
+    reference=None,
 ):
     folder = root / f"window-{name}"
-    source = snapshot_file(folder, frame, track)
+    source = snapshot_file(folder, frame, track, as_of=as_of)
     wrapper = {
         "schema_version": 1,
         "start": start.isoformat(),
@@ -91,7 +101,7 @@ def monitor_files(
     path = write_json(folder / "window.json", wrapper)
     windows = [{"path": prior, "digest": manifest_hash(root / prior)} for prior in history]
     previous = write_json(root / f"history-{name}.json", {"schema_version": 1, "windows": windows})
-    return root / "study", path, previous, root / "registry.sqlite", root / name
+    return reference or root / "study", path, previous, root / "registry.sqlite", root / name
 
 
 def period(i=0):

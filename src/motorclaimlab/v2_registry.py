@@ -19,12 +19,27 @@ if TYPE_CHECKING:
 class HistoryConflict(ValueError):
     """A concurrent run or correction changed the accepted history."""
 
+    reason = "HISTORY_CONFLICT"
+
+
+class StaleReference(HistoryConflict):
+    """This track has moved to another champion or model revision."""
+
+    reason = "STALE_REFERENCE"
+
 
 @dataclass(frozen=True)
 class RequestReceipt:
     request: dict | None
     issued: bool
     invalidated_request_id: str | None = None
+    reason: str | None = None
+
+    def disposition(self, record):
+        """Bind the effective status to the registry and the published aggregate alike."""
+        if self.reason is None:
+            return record
+        return {**record, "status": "REVIEW", "reason": self.reason}
 
     @property
     def request_id(self):
@@ -46,6 +61,10 @@ CREATE TABLE IF NOT EXISTS monitor_windows (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS accepted_window ON monitor_windows(scope, window_start)
     WHERE superseded_by IS NULL;
+CREATE TABLE IF NOT EXISTS monitor_reviews (
+    decision_id TEXT PRIMARY KEY REFERENCES monitor_windows(decision_id),
+    reason TEXT NOT NULL CHECK(reason IN ('EPISODE_CLOSED','OPEN_REQUEST_EXISTS'))
+);
 CREATE TABLE IF NOT EXISTS monitor_identities (
     token BLOB NOT NULL, decision_id TEXT NOT NULL, PRIMARY KEY(token, decision_id)
 ) WITHOUT ROWID;
@@ -95,7 +114,7 @@ def stable_identities(track, frame) -> tuple[bytes, ...]:
     )
 
 
-def _save_lineage(db, decision):
+def _save_lineage(db, decision, fingerprint):
     record = decision.aggregate
     source = b"".join(decision.source_identities)
     reference = record["reference_digest"]
@@ -117,7 +136,7 @@ def _save_lineage(db, decision):
             fields,
             record["scope"],
             record["end"],
-            digest(record),
+            fingerprint,
             sha256(source),
             sha256(b"".join(decision.identities)),
         )
@@ -251,18 +270,23 @@ def _supersede(db, record):
     return None
 
 
-def _request(db, record):
+def _request(db, record, invalidated):
     scope, episode = record["scope"], record["episode_id"]
     previous = db.execute(
-        "SELECT status,payload FROM gate_requests "
+        "SELECT status,payload,episode_id FROM gate_requests "
         "WHERE scope=? AND (episode_id=? OR status='OPEN') "
-        "ORDER BY status='OPEN' DESC LIMIT 1",
-        (scope, episode),
+        "ORDER BY episode_id=? DESC LIMIT 1",
+        (scope, episode, episode),
     ).fetchone()
     if previous is not None:
-        if previous[0] != "OPEN":
-            raise HistoryConflict("This episode has already been closed")
-        return load_saved(previous[1]), False
+        status, payload, prior_episode = previous
+        if prior_episode != episode:
+            return RequestReceipt(None, False, invalidated, "OPEN_REQUEST_EXISTS")
+        if status in ("HELD", "PROMOTED"):
+            return RequestReceipt(None, False, invalidated, "EPISODE_CLOSED")
+        if status != "OPEN":
+            raise HistoryConflict("Gate request superseded")
+        return RequestReceipt(load_saved(payload), False, invalidated)
     body = {
         "schema_version": 1,
         "scope": scope,
@@ -284,20 +308,58 @@ def _request(db, record):
         (request_id, scope, episode, record["decision_id"], canonical_bytes(payload)),
     )
     _event(db, request_id, record["decision_id"], "ISSUED")
-    return payload, True
+    return RequestReceipt(payload, True, invalidated)
+
+
+def _head(db, track):
+    # A registry without candidate approvals has no model_heads table yet.
+    if not db.execute(
+        "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='model_heads'"
+    ).fetchone():
+        return None
+    return db.execute(
+        "SELECT champion,revision FROM model_heads WHERE track=?", (track,)
+    ).fetchone()
+
+
+def _local_registry(path):
+    path = path.absolute()
+    if path.resolve() != path or (
+        path.exists() and (not path.is_file() or path.stat().st_nlink != 1)
+    ):
+        raise ValueError("A local regular registry path is required")
+    return path
+
+
+def monitor_revision(registry_path: Path, track: str) -> int:
+    """Read the epoch for a fresh chain. Registration rechecks it under the writer lock."""
+    path = _local_registry(registry_path)
+    if not path.exists():
+        return 0
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=30)) as db:
+            head = _head(db, track)
+            return head[1] if head else 0
+    except sqlite3.Error as exc:
+        raise RuntimeError("Local gate registry failed") from exc
 
 
 def _register(db, decision):
     record = decision.aggregate
-    scope, current, fingerprint = record["scope"], decision.decision_id, digest(record)
+    scope, current = record["scope"], decision.decision_id
+    head = _head(db, record["track"])
+    if (head is not None and head[0] != record["reference_digest"]) or record.get(
+        "model_revision", 0
+    ) != (head[1] if head else 0):
+        raise StaleReference("The active study or model revision changed")
     previous = db.execute(
-        "SELECT record_digest,superseded_by,request_id,invalidated_request_id "
-        "FROM monitor_windows WHERE decision_id=?",
+        "SELECT record_digest,superseded_by,request_id,invalidated_request_id,reason "
+        "FROM monitor_windows LEFT JOIN monitor_reviews USING(decision_id) WHERE decision_id=?",
         (current,),
     ).fetchone()
     if previous:
-        if previous[0] != fingerprint or previous[1] is not None:
-            raise HistoryConflict("The referenced decision was replaced or diverged")
+        if previous[1] is not None:
+            raise HistoryConflict("The referenced decision was replaced")
         request = None
         if previous[2] is not None:
             saved = db.execute(
@@ -307,8 +369,22 @@ def _register(db, decision):
             if not saved:
                 raise HistoryConflict("Gate request no longer open")
             request = load_saved(saved[0])
-        return RequestReceipt(request, False, previous[3])
+        receipt = RequestReceipt(request, False, previous[3], previous[4])
+        if previous[0] != digest(receipt.disposition(record)):
+            raise HistoryConflict("The referenced decision diverged")
+        return receipt
 
+    # Switching models resets the streak, never the clock or observed population.
+    if (
+        head
+        and head[1]
+        and db.execute(
+            "SELECT 1 FROM monitor_windows w JOIN monitor_lineage l USING(decision_id) "
+            "WHERE l.track=? AND w.scope<>? AND w.window_end>? LIMIT 1",
+            (record["track"], scope, record["start"]),
+        ).fetchone()
+    ):
+        raise HistoryConflict("A new model chain must follow earlier windows on this track")
     accepted = db.execute(
         "SELECT decision_id,record_digest FROM monitor_windows WHERE scope=? "
         "AND superseded_by IS NULL ORDER BY seq",
@@ -326,13 +402,19 @@ def _register(db, decision):
         "SELECT 1 FROM monitor_identities AS new "
         "JOIN monitor_identities AS old ON new.token=old.token "
         "JOIN monitor_windows AS active ON active.decision_id=old.decision_id "
-        "WHERE new.decision_id=? AND active.scope=? AND active.superseded_by IS NULL LIMIT 1",
-        (current, scope),
+        "LEFT JOIN monitor_lineage prior ON prior.decision_id=active.decision_id "
+        "WHERE new.decision_id=? AND ((active.scope=? AND active.superseded_by IS NULL) "
+        "OR (? > 0 AND prior.track=? AND active.scope<>?)) LIMIT 1",
+        (current, scope, record.get("model_revision", 0), record["track"], scope),
     ).fetchone()
     if overlap:
         raise ValueError("Overlapping observation or policy group")
-    request, issued = _request(db, record) if decision.request_eligible else (None, False)
-    receipt = RequestReceipt(request, issued, invalidated)
+    receipt = (
+        _request(db, record, invalidated)
+        if decision.request_eligible
+        else RequestReceipt(None, False, invalidated)
+    )
+    fingerprint = digest(receipt.disposition(record))
     db.execute(
         "INSERT INTO monitor_windows(scope,decision_id,record_digest,window_start,window_end,"
         "request_id,invalidated_request_id) VALUES(?,?,?,?,?,?,?)",
@@ -346,17 +428,15 @@ def _register(db, decision):
             invalidated,
         ),
     )
-    _save_lineage(db, decision)
+    if receipt.reason:
+        db.execute("INSERT INTO monitor_reviews VALUES (?,?)", (current, receipt.reason))
+    _save_lineage(db, decision, fingerprint)
     return receipt
 
 
 def register_request(registry_path: Path, decision: "MonitorDecision") -> RequestReceipt:
     """Check the complete active chain and register the window and request atomically."""
-    path = registry_path.absolute()
-    if path.resolve() != path or (
-        path.exists() and (not path.is_file() or path.stat().st_nlink != 1)
-    ):
-        raise ValueError("A local regular registry path is required")
+    path = _local_registry(registry_path)
     try:
         with closing(sqlite3.connect(path, timeout=30)) as db, db:
             tables = {

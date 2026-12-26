@@ -110,11 +110,15 @@ def test_process_loss_requires_explicit_recovery_and_never_releases_scores(
         service.recovery_proposal(registry, "0" * 64, expected, expires_at=expires())
     with pytest.raises(ValueError):
         service.recovery_proposal(registry, candidate, "READY", expires_at=expires())
+    from motorclaimlab.v2_registry_audit import verify_registry
+
+    assert verify_registry(registry)["status"] == "CONSISTENT"
     grant = _recovery(lab, candidate, expected)
     with pytest.raises(ValueError):
         service.recover_candidate(registry, grant)
     recovered = service.recover_candidate(registry, grant, process_stopped=True)
     assert recovered["action"] == ("FAILED_BEFORE" if before else "FAILED_AFTER")
+    assert verify_registry(registry)["status"] == "CONSISTENT"
     with pytest.raises(ValueError):
         service.recover_candidate(registry, grant, process_stopped=True)
     with closing(sqlite3.connect(registry)) as db:

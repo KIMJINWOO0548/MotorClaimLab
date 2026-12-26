@@ -28,6 +28,7 @@ from .v2_bundle import (
     write_bytes,
     write_json,
 )
+from .v2_monitor_costs import cost_breakdown, review_load
 from .v2_study import _cost_vector
 
 GATE = {
@@ -126,7 +127,7 @@ def distribution_shift(reference, current, *, categorical: bool) -> dict:
     }
 
 
-def _performance_components(study, frame, scores):
+def _performance_components(study, frame, scores, *, outcome_counts=None):
     """Return the point estimate, support and additive block numerator/denominator."""
     if study.track == "temporal_frequency":
         metrics = evaluate_predictions(frame.loc[:, list(COLUMNS)], scores)
@@ -150,6 +151,8 @@ def _performance_components(study, frame, scores):
 
     labels = frame["LossAmount"].to_numpy() >= study.loss_threshold
     result = evaluate_policy(scores, labels, study.costs, study.policy, len(frame))
+    if outcome_counts is not None:
+        outcome_counts.update(tn=result.tn, fp=result.fp, fn=result.fn, tp=result.tp)
     n = result.tp + result.fn
     costs = _cost_vector(study.policy, scores, labels, study.costs)
     return (
@@ -191,9 +194,14 @@ def _performance(study, frame, scores, calendar, seed):
     }
     if frame["label_available_at"].isna().any():
         return {**report, "signal": "PERFORMANCE_PENDING", "reason": "IMMATURE_LABELS"}
-    ref, ref_num, ref_den = _performance_components(study, base, study.predict(base))
-    cur, cur_num, cur_den = _performance_components(study, frame, scores)
+    ref_counts, cur_counts = {}, {}
+    ref, ref_num, ref_den = _performance_components(
+        study, base, study.predict(base), outcome_counts=ref_counts
+    )
+    cur, cur_num, cur_den = _performance_components(study, frame, scores, outcome_counts=cur_counts)
     report.update(cur, reference=ref)
+    if not frequency:
+        report["cost_breakdown"] = cost_breakdown(study.costs, ref_counts, cur_counts)
     if min(len(frame), len(base)) < GATE["min_rows"] or not (ref["supported"] and cur["supported"]):
         return {**report, "reason": "LOW_SUPPORT"}
     ref_blocks = resampling_blocks(base, study.windows.performance_reference)
@@ -289,7 +297,13 @@ def _ancestry(history, scope, calendar, replaces, as_of):
 
 
 def evaluate_window(
-    reference, window, history: tuple[VerifiedBundle, ...], *, calendar, replaces=None
+    reference,
+    window,
+    history: tuple[VerifiedBundle, ...],
+    *,
+    calendar,
+    replaces=None,
+    model_revision=0,
 ) -> MonitorDecision:
     """Evaluate a validated temporal replay. No monitoring row is passed to fit."""
     frame = window.frame.sort_values("observation_id").reset_index(drop=True)
@@ -315,11 +329,16 @@ def evaluate_window(
         from .v2_temporal import validate_maturity
 
         validate_maturity(frame, reference.decision["severity"])
+    if type(model_revision) is not int or model_revision < 0:
+        raise ValueError("Invalid model revision")
+    # Keep the original scope for the initial champion. A rollback starts a fresh chain.
+    revision = {"model_revision": model_revision} if model_revision else {}
     scope = digest(
         {
             "study": reference.study_digest,
             "champion": reference.decision_digest,
             "gate": GATE,
+            **revision,
         }
     )
     previous, previous_digest, chain, replaces_id = _ancestry(
@@ -334,6 +353,7 @@ def evaluate_window(
     train = reference.partitions["train"]
     with threadpool_limits(limits=2):
         scores = reference.predict(frame)
+        load = review_load(reference, scores) if reference.track == "claim_severity" else None
         inputs = {
             key: distribution_shift(train[key], frame[key], categorical=key in CATEGORICAL)
             for key in source.features
@@ -366,7 +386,10 @@ def evaluate_window(
         )
         # Correcting the triggering window revokes that basis. A supported replacement
         # must have its own request identity, still rooted in the first breach.
-        if replaces and count == 2:
+        # An earlier request can also defer issuance beyond the second breach.
+        if replaces and (
+            count == 2 or (count > 2 and previous.get("reason") == "OPEN_REQUEST_EXISTS")
+        ):
             episode = digest({"episode": episode, "revision": decision_id})
     alerts = [name for name, info in inputs.items() if info["signal"] in ("WARNING", "SEVERE")]
     if count >= 2:
@@ -382,6 +405,7 @@ def evaluate_window(
     aggregate = {
         **identity,
         "decision_id": decision_id,
+        **revision,
         "reference_digest": reference.study_digest,
         "champion_digest": reference.decision_digest,
         "track": reference.track,
@@ -410,6 +434,8 @@ def evaluate_window(
         "episode_id": episode,
         "replaces_id": replaces_id,
     }
+    if load is not None:
+        aggregate["review_load"] = load
     from .v2_registry import stable_identities
 
     return MonitorDecision(
@@ -564,7 +590,7 @@ def run_monitor(
     command=None,
 ) -> dict:
     """Replay, evaluate, atomically register, then publish the completion manifest last."""
-    from .v2_registry import HistoryConflict, register_request
+    from .v2_registry import HistoryConflict, monitor_revision, register_request
     from .v2_temporal import replay_temporal_study
 
     root = Path.cwd() / "reports" / "runs"
@@ -615,24 +641,37 @@ def run_monitor(
         phase = "INVALID_WINDOW"
         window, calendar, replaces = _monitor_window(window_path.absolute(), reference, provenance)
         phase = "INVALID_TIMELINE"
-        decision = evaluate_window(reference, window, history, calendar=calendar, replaces=replaces)
+        revision = (
+            load_saved(history[0].artifacts["monitor.json"]).get("model_revision", 0)
+            if history
+            else monitor_revision(registry, reference.track)
+        )
+        decision = evaluate_window(
+            reference,
+            window,
+            history,
+            calendar=calendar,
+            replaces=replaces,
+            model_revision=revision,
+        )
         phase = "OVERLAPPING_IDENTITIES"
         receipt = register_request(registry, decision)
         request = receipt.request
+        aggregate = receipt.disposition(decision.aggregate)
         record = {
-            **decision.aggregate,
+            **aggregate,
             "registered": True,
-            "record_digest": digest(decision.aggregate),
+            "record_digest": digest(aggregate),
             "request_id": receipt.request_id,
             "issued": receipt.issued,
             "invalidated_request_id": receipt.invalidated_request_id,
         }
-    except HistoryConflict:
+    except HistoryConflict as conflict:
         record = {
             **decision.aggregate,
             "registered": False,
             "status": "REVIEW",
-            "reason": "HISTORY_CONFLICT",
+            "reason": conflict.reason,
             "request_id": None,
             "issued": False,
         }

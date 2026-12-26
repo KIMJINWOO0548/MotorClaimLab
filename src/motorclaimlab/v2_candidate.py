@@ -74,9 +74,11 @@ def _issued_request(path):
     manifest_sha = sha256(_file_snapshot(path.parent / "manifest.json")[0])
     monitor = _history_bundle(path.parent, manifest_sha)
     record = load_saved(monitor.artifacts["monitor.json"])
+    # Re-exporting the origin after a failed publication sets issued=False. The bound
+    # fields below identify that decision, and _basis checks its active OPEN request.
     if (
-        not record.get("issued")
-        or not record.get("registered")
+        type(record.get("issued")) is not bool
+        or record.get("registered") is not True
         or record.get("status") != "RETRAIN_REQUESTED"
         or monitor.manifest["artifacts"].get(path.name, {}).get("sha256") != request_sha
         or request.get("request_id")

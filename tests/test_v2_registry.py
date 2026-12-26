@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
 import pytest
+from test_v2_candidate import expires, future
 from test_v2_monitoring import monitor_files, period, rows, run, setup_study
 
 
@@ -69,7 +70,7 @@ def test_overlap_foreign_keys_and_corrupted_history_cannot_issue(tmp_path, monke
 
 
 def test_commit_survives_interrupted_publish_and_recovery(tmp_path, monkeypatch):
-    from motorclaimlab import monitoring
+    from motorclaimlab import monitoring, v2_candidate
 
     monkeypatch.chdir(tmp_path)
     root = setup_study()
@@ -90,8 +91,39 @@ def test_commit_survives_interrupted_publish_and_recovery(tmp_path, monkeypatch)
     receipt = json.loads((root / "b" / "gate-request.json").read_bytes())
     result = monitoring.run_monitor(*args[:-1], root / "b-recovered")
     assert result["request_id"] == receipt["request_id"]
+    recovered = root / "b-recovered"
+    assert json.loads((recovered / "monitor.json").read_bytes())["issued"] is False
+    v2_candidate.provision_reviewer(args[3], "risk-1", "RISK")
+    source, config = future(root)
+
+    def proposal(window):
+        return v2_candidate.candidate_proposal(
+            window / "gate-request.json", args[3], args[0], source, config, expires_at=expires()
+        )
+
+    basis = proposal(recovered)
+    assert basis["request_id"] == receipt["request_id"]
+    assert (
+        basis["monitor_manifest_sha256"]
+        == hashlib.sha256((recovered / "manifest.json").read_bytes()).hexdigest()
+    )
+
+    # A later observation can reference this request, but it did not originate it.
+    history = ("a", "b-recovered")
+    later = run(root, "c", rows(2, degraded=True), 2, history=history)
+    assert later["request_id"] == receipt["request_id"] and later["issued"] is False
+    with pytest.raises(ValueError, match="did not issue"):
+        proposal(root / "c")
     with closing(sqlite3.connect(args[3])) as db:
         assert db.execute("SELECT count(*) FROM gate_requests").fetchone() == (1,)
+        assert db.execute(
+            "SELECT request_id FROM gate_events WHERE action='ISSUED'"
+        ).fetchall() == [(receipt["request_id"],)]
+
+    corrected = run(root, "fixed", rows(), history=(*history, "c"), replaces="a")
+    assert corrected["invalidated_request_id"] == receipt["request_id"]
+    with pytest.raises(ValueError, match="invalidated gate request"):
+        proposal(recovered)
 
 
 def test_existing_foreign_registry_is_untouched(tmp_path, monkeypatch):
