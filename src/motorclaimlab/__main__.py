@@ -48,6 +48,10 @@ def main(argv=None) -> int:
     )
     for field in ("input", "config", "output"):
         study_v2.add_argument(f"--{field}", type=Path, required=True)
+    registry = commands.add_parser(
+        "verify-registry-v2", help="Read-only cross-check of gate and model review records"
+    )
+    registry.add_argument("--registry", type=Path, required=True)
     monitor = commands.add_parser(
         "monitor-v2", help="Compare a new time window against a sealed temporal reference"
     )
@@ -66,6 +70,24 @@ def main(argv=None) -> int:
     for field in ("audit", "review", "output"):
         review_v2.add_argument(f"--{field}", type=Path, required=True)
     review_v2.add_argument("--parent-digest", required=True, help="Independently retained SHA-256")
+    verify = commands.add_parser(
+        "verify-explanation-v2", help="Verify an anchored case audit without writing any files"
+    )
+    verify.add_argument(
+        "--bundle",
+        type=Path,
+        action="append",
+        required=True,
+        help="Repeat in order from the initial explanation through the last review",
+    )
+    verify.add_argument(
+        "--manifest-digest",
+        required=True,
+        help="Independently retained SHA-256 of the last manifest",
+    )
+    verify.add_argument(
+        "--bundle-only", action="store_true", help="Check one bundle without proving its ancestry"
+    )
     candidate = commands.add_parser(
         "candidate-v2", help="Evaluate an authorized synthetic candidate"
     )
@@ -120,6 +142,12 @@ def main(argv=None) -> int:
                     indent=2,
                 )
             )
+        elif args.command == "verify-registry-v2":
+            from .v2_registry_audit import verify_registry
+
+            summary = verify_registry(args.registry)
+            print(json.dumps(summary, indent=2))
+            return 0 if summary["status"] == "CONSISTENT" else 2
         elif args.command == "monitor-v2":
             from .monitoring import run_monitor
 
@@ -171,6 +199,15 @@ def main(argv=None) -> int:
                 scenario_id=args.scenario,
             )
             print(json.dumps(summary, indent=2))
+        elif args.command == "verify-explanation-v2":
+            from .audit import verify_case_evidence
+
+            summary = verify_case_evidence(
+                args.bundle,
+                expected_manifest_digest=args.manifest_digest,
+                bundle_only=args.bundle_only,
+            )
+            print(json.dumps(summary, indent=2))
         elif args.command == "review-explanation-v2":
             from .v2_explain import run_explanation_review
 
@@ -209,6 +246,10 @@ def main(argv=None) -> int:
             "monitor-v2": "Could not monitor. Check the reference, window, history and registry.",
             "explain-v2": "Could not explain cases. Check the sealed study, source and case list.",
             "review-explanation-v2": "Could not record review. Check the parent digest and review.",
+            "verify-registry-v2": "Could not inspect the local registry.",
+            "verify-explanation-v2": (
+                "Could not verify case evidence. Check bundle order and digest."
+            ),
             "candidate-v2": "Candidate stopped. Check approval, history, data and new output path.",
             "review-v2": "Review stopped. Check authorization, current version and evidence.",
         }

@@ -388,6 +388,39 @@ def load_case_bundle(
     return verified
 
 
+def verify_case_evidence(
+    directories: list[Path], *, expected_manifest_digest: str, bundle_only: bool = False
+) -> dict:
+    """Verify a retained tip and every link back to the original, or just one local bundle."""
+    if not _is_sha256(expected_manifest_digest) or not 1 <= len(directories) <= _MAX_EVENTS:
+        raise ValueError("Expected an independent tip digest and a bounded history")
+    if bundle_only and len(directories) != 1:
+        raise ValueError("Single-bundle verification accepts exactly one directory")
+    parent = None
+    for index, path in enumerate(directories):
+        tip = index == len(directories) - 1
+        try:
+            current = load_case_bundle(
+                path,
+                expected_manifest_digest=expected_manifest_digest if tip else None,
+                parent=parent,
+            )
+        except (KeyError, TypeError, OverflowError, RecursionError) as error:
+            raise ValueError("Malformed case evidence") from error
+        if not bundle_only and parent is None and current.manifest["kind"] != _INITIAL_KIND:
+            raise ValueError("Complete evidence must start with the original explanation")
+        parent = current
+    # Do not echo hashes, paths, actor references, or free-form review text into logs.
+    return {
+        "status": "VERIFIED",
+        "scope": "BUNDLE_ONLY" if bundle_only else "FULL_CHAIN",
+        "bundles": len(directories),
+        "explanations": len(parent.explanations),
+        "reviews": sum(event["action"] == "REVIEW" for event in parent.events),
+        "corrections": sum(event["action"] == "CORRECTION" for event in parent.events),
+    }
+
+
 def record_review(
     parent_dir: Path, review_path: Path, output_dir: Path, *, expected_parent_digest: str
 ) -> dict:

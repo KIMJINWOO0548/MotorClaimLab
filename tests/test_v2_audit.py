@@ -144,6 +144,73 @@ def test_write_rejects_invalid_explanation_before_reserving_output(tmp_path, evi
     assert not output.exists()
 
 
+def test_verify_cli_anchors_every_bundle_and_reports_only_counts(parent, tmp_path, capsys):
+    from motorclaimlab.__main__ import main
+
+    original, base = parent
+    first, second = tmp_path / "review", tmp_path / "correction"
+    record_review(
+        original,
+        _review(base, tmp_path / "review.json"),
+        first,
+        expected_parent_digest=base.manifest_digest,
+    )
+    reviewed = load_case_bundle(first)
+    change = _review(
+        reviewed,
+        tmp_path / "correction.json",
+        action="CORRECTION",
+        previous_decision="RETAIN_SELECTION",
+        decision="REVIEW_AGAIN",
+        occurred_at="2026-12-07T00:01:00Z",
+    )
+    record_review(first, change, second, expected_parent_digest=reviewed.manifest_digest)
+    final_digest = sha256((second / "manifest.json").read_bytes()).hexdigest()
+    original_bytes = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+
+    def verify(*paths, digest=final_digest, single=False):
+        args = ["verify-explanation-v2", "--manifest-digest", digest]
+        for path in paths:
+            args.extend(["--bundle", str(path)])
+        if single:
+            args.append("--bundle-only")
+        code = main(args)
+        captured = capsys.readouterr()
+        if code:
+            assert code == 1 and captured.out == ""
+            assert (
+                captured.err == "Could not verify case evidence. Check bundle order and digest.\n"
+            )
+            return None
+        assert captured.err == ""
+        return json.loads(captured.out)
+
+    counts = {"explanations": 2, "reviews": 1, "corrections": 1}
+    assert verify(original, first, second) == {
+        "status": "VERIFIED",
+        "scope": "FULL_CHAIN",
+        "bundles": 3,
+        **counts,
+    }
+    assert verify(second, single=True) == {
+        "status": "VERIFIED",
+        "scope": "BUNDLE_ONLY",
+        "bundles": 1,
+        **counts,
+    }
+    assert verify(second) is None  # A reviewed leaf alone cannot prove its parent exists.
+    assert verify(original, second) is None
+    assert verify(first, second) is None
+    assert verify(original, first, second, digest=reviewed.manifest_digest) is None
+    assert verify(first, second, single=True) is None
+    assert verify(original, first, second, digest="not-a-digest") is None
+    assert original_bytes == {
+        path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()
+    }
+    (first / "case-audit.jsonl").write_bytes(b"{}\n")
+    assert verify(original, first, second) is None
+
+
 def test_review_and_correction_create_distinct_bundles(parent, tmp_path):
     directory, verified = parent
     before = {path.name: path.read_bytes() for path in directory.iterdir()}
