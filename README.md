@@ -23,14 +23,34 @@
 `docs/index.html`을 내려받아 브라우저에서 엽니다. 서버나 Python 설치 없이 사용할 수 있습니다.
 
 1. **기준 대비**를 선택하면 세 기간의 비용 증가분이 +12, +1,221, +3,594로 바뀝니다. 2차와 3차 모두 증가분이 100 이상이고 차이의 95% 구간 하한이 0보다 커서 재학습을 요청했습니다. 이 요청만으로 모델이 바뀌지는 않습니다.
-2. **조사 정책 → 조사량**에서 검증 때 선택한 비용 최적 정책을 확인하세요. 검증 299건에서 테스트 314건으로 늘어 한도 300건을 14건 초과했습니다. 테스트 결과를 보고 임계치를 다시 정하지 않았습니다.
+2. **조사 정책 → 조사량**에서 [검증 때 299건을 선택한 이유](docs/V2_REVIEW_WORKFLOW.md#왜-검증에서-299건을-조사하는-규칙을-골랐나)를 확인하세요. 같은 규칙으로 테스트에서는 314건을 조사해 한도 300건을 14건 초과했습니다. 테스트 결과를 보고 임계치를 다시 정하지 않았습니다.
 3. **입력 분포 → 3차**에서 각 항목의 PSI와 KS 거리를 확인하세요. 분포 변화와 실제로 놓친 고액 청구의 비용을 따로 점검하는 이유입니다.
 
 개인 연구용 포트폴리오입니다. 비용은 합성 실험에서 가정한 단위이며 실제 절감액을 측정하지 않았습니다. KB손해보험이나 다른 보험사의 의뢰·검증 또는 운영 적용 이력은 없습니다.
 
+## 후보 모델을 보류한 이유
+
+**같은 미래 청구 1,000건에서 후보의 가정 비용은 86단위 낮았지만 두 기준을 충족하지 못했습니다.** 비용 차이의 95% 구간 상한은 +100.275로 허용 한계 +91.86을 넘었습니다. 조사 대상은 기존 303건에서 후보 317건으로 늘어 두 모델 모두 한도 300건을 초과했습니다.
+
+[![후보 검토 화면. 비용 차이의 구간과 조사량, 미충족 기준 두 가지가 표시됩니다.](docs/candidate-review.png)](docs/candidate-review.html?raw=true)
+
+[검토 화면 다운로드](docs/candidate-review.html?raw=true) · [실습 순서와 검산](docs/V2_REVIEW_DEMO.md) · [이력 검증](docs/V2_AUDIT.md)
+
+다운로드한 HTML을 열고 **미충족 2**를 선택하면 두 기준을 따로 볼 수 있습니다. **검토 이력**에서는 마지막 감시 창의 라벨 25건이 하루 늦게 도착하기 전후를 비교하세요. 이때의 조사량 301건은 후보를 평가한 기간과 구분합니다. 실습의 모의 검토자는 평가 결과와 관계없이 기존 모델을 유지합니다.
+
 ## 합성 자료로 검증 흐름 따라가기
 
-아래 [실행 환경](#실행)을 준비한 뒤 저장소 루트에서 실행하세요. 원자료 다운로드 없이 새 폴더에 예제를 만듭니다. 재실행할 때는 다른 이름을 사용하세요.
+[실행 환경](#실행)을 준비한 뒤 아래 두 실습 중 하나를 고르세요. 원자료를 내려받지 않습니다. 매번 저장소 루트에서 새 출력 경로를 사용하세요.
+
+**라벨 지연부터 후보 평가·보류까지** 한 번에 따라가려면 다음 명령을 사용합니다. 기본 실습의 연구와 설명, 감시도 포함합니다.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/demo_review_v2.py --output reports/runs/review-demo
+Start-Process reports/runs/review-demo/index.html
+.\.venv\Scripts\python.exe -m motorclaimlab verify-registry-v2 --registry reports/runs/review-demo/monitoring/requests.sqlite
+```
+
+**모니터링과 재학습 요청까지만** 보려면 기본 실습을 선택하세요.
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/demo_v2.py --output reports/runs/demo
@@ -41,7 +61,7 @@ Start-Process reports/runs/demo/index.html
 
 조사 한 건에 1, 고액 청구 미탐 한 건에 10의 비용을 가정합니다. [합성 비용 보고서](docs/evidence/v2-synthetic-review/report.html)와 [생성 조건 및 SHA-256](docs/evidence/v2-synthetic-review/evidence.json)에서 정책별 계산을 확인할 수 있습니다.
 
-생성 폴더의 `public/index.html`에는 독립적으로 열 수 있는 집계 화면만 담습니다. 루트의 `index.html`은 건별 설명과 감시 내역을 연결하는 로컬 전용 화면입니다. 전체 폴더는 공유하지 마세요. 재학습 요청 이후의 [후보 평가·승격·롤백 실습](docs/V2_REVIEW_WORKFLOW.md#승인된-후보-평가)은 승인과 새로운 미래 자료가 필요합니다.
+두 실습 모두 `public/index.html`에는 독립적으로 열 수 있는 집계 화면만 담습니다. 루트의 `index.html`은 상세 근거를 연결하는 로컬 전용 화면입니다. 전체 폴더는 공유하지 마세요. [네 조건 실험](docs/V2_DRIFT_EXPERIMENT.md)에서는 같은 40일을 사용해 입력 분포와 고액 발생 관계가 달라질 때 비용이 어떻게 변하는지 살펴봅니다. [수동 후보 평가·승격·롤백](docs/V2_REVIEW_WORKFLOW.md#승인된-후보-평가)은 별도의 승인이 필요합니다.
 
 | 경로 | 자료와 해석 | 확인할 결과 |
 | --- | --- | --- |
@@ -128,6 +148,8 @@ py -3.12 -m venv .venv
 
 `capacity`는 `null`, `{"max_reviews": 100}`, `{"max_review_rate_bps": 500}`(5%) 중 하나를 받습니다. 비용·F1 최적 정책과 비교 기준을 검증 세트에서 `policy-selection.json`에 고정합니다. 완료된 `report.html`에서 테스트 조사량·혼동 행렬·가정 비용을 확인할 수 있습니다. `manifest.json`은 모든 산출물이 완성된 후 작성됩니다. 이 예시는 가정한 조사 비용과 실현 노출기간을 사용한 회고적 연구입니다. [v2 설계](docs/MOTORCLAIMLAB_V2_DESIGN.md)
 
+시나리오를 여러 개 설정하면 **첫 시나리오의 규칙**과 각 시나리오의 규칙을 같은 비용표로 다시 계산합니다. 비교표의 가로 한 줄은 같은 단위입니다. 단위가 다른 줄끼리 총액을 빼지 마세요. 조사량 옆 괄호에는 한도 초과 건수가 표시됩니다.
+
 ### v2 건별 설명과 검토 이력
 
 설명과 검토 명령을 실행할 때마다 새 폴더의 `case-report.html`에서 상위 기여도, 불확실성, 수치 검산과 감사 이력을 열 수 있습니다. 기존 건별 번들도 읽을 수 있습니다. 검토 사유는 직접 입력한 텍스트가 보존됩니다. 식별 정보를 입력하거나 로컬 결과 폴더를 외부로 공유하지 마세요.
@@ -149,11 +171,13 @@ $cases = 'reports/runs/my-cases.json'
 
 `case-audit.jsonl`과 manifest는 설명, 잠긴 결정, 사건의 해시를 연결합니다. 계약 ID 대신 작업 디렉터리의 로컬 키로 계산한 참조를 사용합니다. CLI가 출력한 manifest SHA-256을 별도 보관하면 검토 시 부모 증거를 대조할 수 있습니다. `review-explanation-v2 --audit DIR --parent-digest SHA256 --review PATH --output NEW_DIR`가 검토·정정을 새 번들로 작성합니다. 검토 JSON에는 `case_ref`, `explanation_digest`, `action` (`REVIEW` 또는 `CORRECTION`), `reviewer_role`, `approval_ref`, `reason`, `previous_decision` (첫 검토는 `null`), `decision`, `occurred_at` (UTC ISO 시각)을 넣습니다. 건별 파일과 키는 로컬 무시 경로에 보관합니다.
 
+점수가 임계치에 가까울 때는 **반올림 전 수치**를 펼쳐 확인하세요. [기여도 진단](docs/V2_EXPLANATION_DIAGNOSTICS.md)에서는 재적합했을 때 원래 방향이 유지되는지, 학습 참조 표본을 바꾸면 순위가 달라지는지 확인합니다. [감사 명령](docs/V2_AUDIT.md)의 `verify-explanation-v2`는 별도 보관한 마지막 해시로 설명부터 정정까지의 연결을 검사합니다.
+
 ### 시간순 자료와 감시
 
-위 실습의 `initial.json`은 CSV 해시, 관측 시점, 피처 목록과 합성 출처를 선언합니다. `config.json`에는 시드, 비용, 조사 한도, 학습·검증·성능 기준·테스트의 네 기간과 격리 일수를 기록합니다. 합성 고액 청구는 정산 기준, 통화, 금액 경계, 라벨 성숙 일수를 함께 고정합니다. 시각은 명시된 시간대에서 UTC로 변환해 시작을 포함하고 끝은 제외합니다. [생성 예제](scripts/demo_v2.py)와 [두 경로의 최소 입력 예제](tests/temporal_fixture.py)를 참고하세요.
+감시 폴더의 `initial.json`은 CSV 해시, 관측 시점, 피처 목록과 합성 출처를 선언합니다. `config.json`에는 시드, 비용, 조사 한도, 학습·검증·성능 기준·테스트의 네 기간과 격리 일수를 기록합니다. 합성 고액 청구는 정산 기준, 통화, 금액 경계, 라벨 성숙 일수를 함께 고정합니다. 시각은 명시된 시간대에서 UTC로 변환해 시작을 포함하고 끝은 제외합니다. [생성 예제](scripts/demo_v2.py)와 [두 경로의 최소 입력 예제](tests/temporal_fixture.py)를 참고하세요.
 
-실습을 만든 뒤 첫 감시 창을 새 등록부로 재현할 수 있습니다.
+실습을 만든 뒤 첫 감시 창을 새 등록부로 재현할 수 있습니다. 후보 검토 실습을 선택했다면 아래 `$d`를 `reports/runs/review-demo/monitoring`으로 지정합니다.
 
 ```powershell
 $d = 'reports/runs/demo'

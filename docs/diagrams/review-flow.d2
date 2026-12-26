@@ -1,0 +1,79 @@
+# 합성 실습의 검토 흐름. 기간과 판정 근거는 ../V2_REVIEW_DEMO.md 참조.
+# d2 --pad 28 --allow-local-files=false --scale 1 review-flow.d2 review-flow.svg
+grid-rows: 2
+vertical-gap: 16
+vars.d2-config: {
+  layout-engine: elk
+  data: {
+    elk-nodeNodeBetweenLayers: 38
+    elk-edgeNodeBetweenLayers: 14
+    elk-padding: "[top=56,left=24,bottom=24,right=24]"
+  }
+}
+classes: {
+  stage: {
+    direction: right
+    label.near: top-left
+    style: {fill: "#f8fafc"; stroke: "#cad5e0"; stroke-width: 1; border-radius: 14; font-size: 21; font-color: "#122f44"}
+  }
+  window: {
+    label.near: center-center
+    width: 165
+    height: 95
+    style: {
+      fill: "#f3f7fc"
+      stroke: "#59728e"
+      font-color: "#10273e"
+      font-size: 18
+      border-radius: 10
+    }
+  }
+  active: {
+    style: {stroke: "#007866"; stroke-width: 3; font-color: "#00594d"; font-size: 16}
+  }
+  warn: {
+    style: {fill: "#fff2e8"; stroke: "#a64517"; font-color: "#82310c"}
+  }
+  result: {
+    style: {fill: "#122f44"; stroke: "#122f44"; font-color: "#ffffff"; bold: true}
+  }
+  replace: {
+    style: {stroke: "#a64517"; stroke-width: 2; stroke-dash: 5; font-color: "#8c3511"; font-size: 16}
+  }
+}
+monitor: "01  감시 · 세 기간과 한 번의 정정" {
+  class: stage
+  first: "1차 감시\n성능 기준 충족" {class: window}
+  second: "2차 감시\n성능 저하 1회" {class: window}
+  waiting: "3차 · 10월 28일\n라벨 975건\n판정 대기" {
+    class: [window; warn]
+  }
+  corrected: "3차 · 10월 29일\n라벨 25건 추가\n성능 저하 2회" {
+    class: window
+    style: {fill: "#e2f6f0"; stroke: "#007866"; font-color: "#00594d"; bold: true}
+  }
+  request: "재학습 요청\n1건 발행" {
+    class: [window; result]
+  }
+  first -> second: {class: active}
+  second -> waiting: {class: replace}
+  second -> corrected: 직전 감시 기간 {class: active}
+  waiting -> corrected: {class: replace}
+  corrected -> request: {class: active}
+}
+decision: "02  후보 검토 · 모의 승인과 미래 표본 평가" {
+  class: stage
+  approve: "모의 리스크 담당\n학습 1회 승인" {class: window}
+  candidate: "후보 학습\n임계치 잠금" {class: window}
+  sample: "미래 청구 1,000건\n동일 표본 비교" {class: window}
+  failed: "평가 완료 · HELD\n두 기준 미충족" {
+    class: [window; warn]
+  }
+  hold: "검토자 · HOLD\n기존 모델 유지" {
+    class: [window; result]
+  }
+  approve -> candidate: {class: active}
+  candidate -> sample: {class: active}
+  sample -> failed: {class: active}
+  failed -> hold: {class: active}
+}
