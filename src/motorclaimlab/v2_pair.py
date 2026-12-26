@@ -123,6 +123,33 @@ def _explanation(candidate, frame, seed):
     return {"sample_size": len(errors), "max_error": max(errors)}
 
 
+def _has_support(rows, blocks, before, after):
+    return (
+        rows >= GATES["min_rows"]
+        and blocks >= GATES["min_blocks"]
+        and before["supported"]
+        and after["supported"]
+    )
+
+
+def paired_checks(result):
+    """Use the same six rules when scoring and presenting paired measurements."""
+    after = result["candidate"]
+    support = _has_support(result["rows"], result["blocks"], result["champion"], after)
+    explanation = result["explanation"]
+    return {
+        "support": support,
+        "noninferiority": support and result["upper_95"] <= result["margin"],
+        "capacity": after["reviews"] <= after["max_reviews"],
+        "calibration": after["calibration_gap"] <= GATES["max_calibration_gap"],
+        "groups": all(group["passed"] for group in result["groups"]),
+        "explanation": (
+            explanation["sample_size"] == GATES["explanation_samples"]
+            and explanation["max_error"] <= GATES["max_reconstruction_error"]
+        ),
+    }
+
+
 def compare_candidates(
     champion: TemporalReplay, candidate: TemporalReplay, frame: pd.DataFrame, window: WindowSpec
 ) -> dict:
@@ -139,12 +166,7 @@ def compare_candidates(
     before, baseline, weights = _side(champion, frame, features, limit)
     after, challenger, _ = _side(candidate, frame, features, limit)
     margin = before["value"] * GATES["relative_margin"]
-    support = (
-        len(frame) >= GATES["min_rows"]
-        and len(blocks) >= GATES["min_blocks"]
-        and before["supported"]
-        and after["supported"]
-    )
+    support = _has_support(len(frame), len(blocks), before, after)
     seed = int.from_bytes(
         hashlib.sha256(f"{GATES['version']}:{config.seed}:paired-holdout".encode()).digest()[:4],
         "big",
@@ -156,19 +178,8 @@ def compare_candidates(
         lower, upper = map(float, np.quantile(draws, [0.025, 0.975]))
     groups = _groups(frame, weights, baseline, challenger, candidate.loss_threshold)
     explanation = _explanation(candidate, frame, config.seed)
-    checks = {
-        "support": support,
-        "noninferiority": support and upper <= margin,
-        "capacity": after["reviews"] <= limit,
-        "calibration": after["calibration_gap"] <= GATES["max_calibration_gap"],
-        "groups": all(group["passed"] for group in groups),
-        "explanation": (
-            explanation["sample_size"] == GATES["explanation_samples"]
-            and explanation["max_error"] <= GATES["max_reconstruction_error"]
-        ),
-    }
     frequency = candidate.track == "temporal_frequency"
-    return {
+    result = {
         "metric": "mean_poisson_deviance" if frequency else "cost_per_1000",
         "unit": "per_exposure_year" if frequency else config.scenarios[0].cost_unit,
         "rows": len(frame),
@@ -184,6 +195,6 @@ def compare_candidates(
         "seed": seed,
         "groups": groups,
         "explanation": explanation,
-        "checks": checks,
-        "eligible": all(checks.values()),
     }
+    checks = paired_checks(result)
+    return {**result, "checks": checks, "eligible": all(checks.values())}
