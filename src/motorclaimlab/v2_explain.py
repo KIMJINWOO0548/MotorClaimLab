@@ -27,7 +27,7 @@ from .experiment import (
     _study_environment,
     code_fingerprint,
 )
-from .explain import bootstrap_intervals, build_reference, explain_point
+from .explain import bootstrap_intervals, build_reference, explain_point, reference_sensitivity
 from .models import fit_model
 from .saved_contract import MODELS, SELECTION_METRIC, load_saved
 from .v2_bundle import _file_snapshot, digest, load_bundle, write_bytes
@@ -201,8 +201,19 @@ def _review_reasons(policy, lower, upper, outside_support, reconstruction_error)
     return reasons
 
 
+def _case_points(model, cases, reference):
+    evidence = []
+    for index in range(len(cases)):
+        row = cases.iloc[[index]]
+        point = explain_point(model, row, reference.background, reference.weights)
+        sensitivity = reference_sensitivity(model, row, point, reference.alternative)
+        evidence.append((point, sensitivity))
+    return evidence
+
+
 def _explanations(points, intervals, cases, reference, policy, context):
-    for index, (point, uncertainty) in enumerate(zip(points, intervals, strict=True)):
+    for index, (evidence, uncertainty) in enumerate(zip(points, intervals, strict=True)):
+        point, sensitivity = evidence
         row = cases.iloc[[index]]
         score_interval = uncertainty.probability_interval
         outside = reference.out_of_support(row)
@@ -217,6 +228,7 @@ def _explanations(points, intervals, cases, reference, policy, context):
             policy["kind"] == "THRESHOLD" and point.probability >= policy["threshold"]
         )
         point_record, uncertainty_record = asdict(point), asdict(uncertainty)
+        uncertainty_record["point_sign_agreement"] = uncertainty.point_sign_agreement(point)
         if context["track"] == "claim_severity":
             uncertainty_record["logit_interval"] = uncertainty_record.pop("log_rate_interval")
         for contribution in point_record["top_contributions"]:
@@ -243,6 +255,7 @@ def _explanations(points, intervals, cases, reference, policy, context):
             **({"exposure_years": float(row["Exposure"].iloc[0])} if "Exposure" in row else {}),
             "point": point_record,
             "uncertainty": uncertainty_record,
+            "reference_sensitivity": sensitivity,
             "recommended_for_review": recommended,
             "status": "HUMAN_REVIEW" if reasons else "EXPLAINED",
             "reasons": reasons,
@@ -276,7 +289,7 @@ def _explain_temporal(study_dir, case_list, key_root, output, input_path, scenar
         columns.append("Exposure")
     cases = frame.loc[frame.observation_id.isin(ids)].set_index("observation_id").loc[ids, columns]
     train = replay.partitions["train"]
-    reference = build_reference(train, seed, severity=severity)
+    reference = build_reference(train, seed, severity=severity, compare=model_name != "mean")
     blocks = resampling_blocks(train, replay.windows.train)
     bootstrap_seed = int.from_bytes(
         hashlib.sha256(f"v1:{seed}:calendar-refit".encode()).digest()[:4], "big"
@@ -288,10 +301,7 @@ def _explain_temporal(study_dir, case_list, key_root, output, input_path, scenar
         return fit_model(sample, model_name, seed=seed)
 
     with threadpool_limits(limits=2):
-        points = [
-            explain_point(replay.model, cases.iloc[[i]], reference.background, reference.weights)
-            for i in range(len(cases))
-        ]
+        points = _case_points(replay.model, cases, reference)
         intervals = bootstrap_intervals(
             train,
             cases,
@@ -395,7 +405,7 @@ def run_explain(
     if set(ids) != memberships.keys():
         raise ValueError("A requested case is absent from the verified source")
     cases = frame.loc[frame.IDpol.isin(ids)].set_index("IDpol").loc[ids].drop(columns="ClaimNb")
-    reference = build_reference(train, seed)
+    reference = build_reference(train, seed, compare=model_name != "mean")
     bootstrap_seed = int.from_bytes(
         hashlib.sha256(f"v1:{seed}:case-refit".encode()).digest()[:4], "big"
     )
@@ -406,10 +416,7 @@ def run_explain(
     with threadpool_limits(limits=2):
         model = refit(train)
         _verify_validation(model, validation, metrics[model_name])
-        points = [
-            explain_point(model, cases.iloc[[i]], reference.background, reference.weights)
-            for i in range(len(cases))
-        ]
+        points = _case_points(model, cases, reference)
         intervals = bootstrap_intervals(
             train, cases, reference, refit, draws=_DRAWS, seed=bootstrap_seed
         )
@@ -519,13 +526,18 @@ def _publish_explanations(
 
 def _summary(output: Path) -> dict:
     bundle = load_case_bundle(output)
-    return {
+    summary = {
         "cases": len(bundle.explanations),
         "events": len(bundle.events),
         "manifest_digest": bundle.manifest_digest,
         "audit_head": bundle.head,
         "report": str(output / "case-report.html"),
     }
+    if all("reference_sensitivity" in case for case in bundle.explanations):
+        summary["reference_comparisons"] = sum(
+            case["reference_sensitivity"]["reason"] is None for case in bundle.explanations
+        )
+    return summary
 
 
 def run_explanation_review(

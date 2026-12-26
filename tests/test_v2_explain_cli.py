@@ -95,6 +95,9 @@ def test_explain_cli_refits_and_seals_local_case_history(study_case, tmp_path, c
     event = json.loads((output / "case-audit.jsonl").read_text(encoding="utf-8"))
     assert explanation["partition"] == "test"
     assert explanation["point"]["structural_zero"] is True
+    assert explanation["reference_sensitivity"] == {"reason": "STRUCTURAL_ZERO"}
+    assert summary["reference_comparisons"] == 0
+    assert all(v is None for v in explanation["uncertainty"]["point_sign_agreement"].values())
     assert len(explanation["point"]["top_contributions"]) == 3
     assert explanation["uncertainty"]["valid_draws"] == 200
     interval = explanation["uncertainty"]["probability_interval"]

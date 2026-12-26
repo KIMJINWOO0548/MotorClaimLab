@@ -35,6 +35,13 @@ _UNAVAILABLE = {
     "DEGENERATE_DISTRIBUTION": "구간 경계값이 동일함",
     "STRUCTURAL_ZERO": "구조적 0",
 }
+_REFERENCE_UNAVAILABLE = {
+    "STRUCTURAL_ZERO": "평균 모델에는 변수별 순위가 없습니다.",
+    "INSUFFICIENT_REFERENCE_ROWS": "두 표본을 나누려면 학습 자료가 128행 이상 필요합니다.",
+    "REFERENCE_EVALUATION_FAILURE": "비교 표본으로 기여도를 계산할 수 없습니다.",
+    "RECONSTRUCTION_FAILURE": "기여도 합이 원래 점수와 맞지 않습니다.",
+    "REFERENCE_SCORE_MISMATCH": "두 표본에서 같은 모델 점수를 확인할 수 없습니다.",
+}
 _CSS = """
 .case-readout,.case-factor{display:grid;gap:1rem;align-items:center}
 .case-readout{grid-template-columns:repeat(3,minmax(0,1fr));margin:1.4rem 0}
@@ -45,6 +52,12 @@ _CSS = """
 .case-factor b{font-size:1.1rem}
 .case-factor .down{color:#a23818}
 .case-factor .up{color:#073f46}
+.case-factor:has(.refit){grid-template-columns:.85fr 1fr 1fr 1.35fr}
+.case-factor .refit{font-size:.94rem}
+.case-reference{margin:.75rem 0 1rem}
+.case-reference td,.case-reference th{white-space:normal}
+.case-reference .flip{font-weight:700;color:#98360f}
+.case-reference span{display:inline-block;margin-inline-start:.5rem}
 .case-review,.case-log{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .case-log{padding-inline-start:1.6rem}
 .case-log li{padding:.85rem 0 .85rem .45rem;border-bottom:1px solid #c8d4d1}
@@ -53,7 +66,11 @@ _CSS = """
 .case-review code,.case-log code{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:46rem){
  .case-factor,.case-readout{grid-template-columns:1fr 1fr;gap:.4rem}
+ .case-factor:has(.refit){grid-template-columns:1fr 1fr}
  .case-factor svg{grid-row:2;grid-column:1/-1}
+ .case-factor .refit{grid-column:1/-1}
+ .case-reference span{display:block;margin:0}
+ .case-reference td,.case-reference th{padding:.48rem .2rem}
  .case-readout div:nth-child(2){grid-row:2;grid-column:1/-1}
  .case-readout dd{font-size:1.1rem}
 }
@@ -106,10 +123,48 @@ def _plot(value, bounds, span):
     )
 
 
-def _factors(point: dict, scale: str, key: str, recurrence: dict) -> str:
+def _refit_direction(uncertainty: dict, feature: str, value: float) -> str:
+    if "point_sign_agreement" not in uncertainty:
+        return ""
+    if not value:
+        return '<div class="refit">원래 기여도 0 · 방향 없음</div>'
+    share = uncertainty["point_sign_agreement"].get(feature)
+    if share is None:
+        return ""
+    counts = uncertainty["sign_counts"][feature]
+    matched = counts["positive" if value > 0 else "negative"]
+    valid = uncertainty["valid_draws"]
+    modal = uncertainty["sign_agreement"][feature]
+    labels = {"negative": "감소", "zero": "0", "positive": "증가"}
+    maximum = max(counts.values())
+    modes = [label for sign, label in labels.items() if counts[sign] == maximum]
+    mode = modes[0] if len(modes) == 1 else "동률"
+    return (
+        '<div class="refit">'
+        f"원래 방향 일치 <strong>{_percent(share)}</strong> "
+        f"({_number(matched)}/{_number(valid)}회)"
+        f"<small>최빈 부호 · {mode} {_percent(modal)}</small></div>"
+    )
+
+
+def _factors(point: dict, scale: str, key: str, uncertainty: dict) -> str:
     if point["structural_zero"]:
         return "<p>평균 모델의 변수별 기여도는 모두 구조적 0입니다. 변수 간 순위가 없습니다.</p>"
     factors = point["top_contributions"]
+    recurrence = uncertainty.get("top_three_recurrence", {})
+    note = ""
+    if "point_sign_agreement" in uncertainty:
+        if uncertainty["reason"] in ("INSUFFICIENT_VALID_DRAWS", "INSUFFICIENT_RESAMPLING_UNITS"):
+            note = (
+                '<p class="note">원래 방향 일치율과 재등장률 산출 보류 · 재표집 단위 30개 이상, '
+                "유효 재적합 190회 이상이 필요합니다.</p>"
+            )
+        else:
+            note = (
+                '<p class="note">원래 방향 일치율은 유효 재적합 중 기여도 부호가 원래와 '
+                "같은 비율입니다. 기여도 0도 분모에 포함합니다. 최빈 부호 비중은 "
+                "증가·감소·0 중 가장 많은 쪽의 비율입니다.</p>"
+            )
     values = [
         abs(_number(value))
         for item in factors
@@ -129,25 +184,76 @@ def _factors(point: dict, scale: str, key: str, recurrence: dict) -> str:
             if repeat is not None
             else ""
         )
-        direction = "증가" if value > 0 else "감소" if value < 0 else "변화 없음"
+        direction = "증가" if value > 0 else "감소" if value < 0 else "변화 없음 · 순위 제외"
         style = "down" if value < 0 else "up"
         rows.append(
             '<div class="case-factor">'
             f"<div><b>{_FEATURES[feature]}</b><small>{escape(feature)}</small></div>"
             f"{_plot(value, bounds, span)}"
             f'<div><b class="{style}">{_signed(value)} {direction}</b>'
-            f"<small>{interval}</small>{frequency}</div></div>"
+            f"<small>{interval}</small>{frequency}</div>"
+            f"{_refit_direction(uncertainty, feature, value)}</div>"
         )
     return (
         f"<p>점은 {scale} 기여도, 선은 점별 95% 신뢰구간입니다. "
         "중앙선 왼쪽은 감소, 오른쪽은 증가를 뜻합니다. "
         "0을 포함한 구간은 기여 방향이 달라질 수 있습니다.</p>"
         + "".join(rows)
+        + note
         + f"<p>기타 변수 합 <strong>{_signed(point['other_contribution'])}</strong>"
         f" · 기준값 {_number(point['base_' + key]):.6g} · {scale} {_number(point[key]):.6g}"
         f" · 재구성 오차 {_number(point['reconstruction_error']):.3g}</p>"
-        "<p>상위 3개 변수는 기여도 절댓값 순입니다. 기여도는 인과관계나 확률의 변화량을 "
+        "<p>기여도 절댓값 순으로 최대 3개를 표시합니다. 기여도는 인과관계나 확률의 변화량을 "
         "나타내지 않습니다.</p>"
+    )
+
+
+def _reference_comparison(case: dict, scale: str) -> str:
+    diagnostic = case.get("reference_sensitivity")
+    if not diagnostic:
+        return ""
+    heading = "<h3>참조 표본을 바꿨을 때</h3>"
+    if diagnostic["reason"]:
+        reason = _REFERENCE_UNAVAILABLE[diagnostic["reason"]]
+        return f"{heading}<p>비교 보류 · {reason}</p>"
+
+    def ranked(rank, value):
+        label = "순위 없음" if rank is None else f"{_number(rank)}위"
+        return f"<td>{label} <span>{_signed(value)}</span></td>"
+
+    rows = []
+    for item in diagnostic["comparison"]:
+        name = item["feature"]
+        before = _number(case["point"]["contributions"][name])
+        after = _number(item["alternative_value"])
+        if before == 0 or after == 0:
+            change = "0에서 증가" if after > 0 else "0에서 감소" if after < 0 else "0으로 변경"
+        elif (before > 0) != (after > 0):
+            change = '<strong class="flip">방향 반전</strong>'
+        else:
+            change = "방향 유지"
+        rows.append(
+            f'<tr><th scope="row">{_FEATURES[name]}</th>'
+            f"{ranked(item['rank'], before)}{ranked(item['alternative_rank'], after)}"
+            f"<td>{change}</td></tr>"
+        )
+    if not rows:
+        return f"{heading}<p>두 표본에서 기여도가 모두 0입니다. 비교할 순위가 없습니다.</p>"
+    weighting = "청구 건별 동일 가중" if case["track"] == "claim_severity" else "노출 가중"
+    return (
+        f"{heading}<p>모델과 사례를 고정하고 학습 자료에서 참조 행만 바꿨습니다. "
+        "두 표본은 겹치지 않으며 점수와 모의 판정은 같습니다.</p>"
+        '<table class="case-reference">'
+        f"<caption>두 표본 중 한 곳에서라도 상위 3개에 든 변수 · {scale} 기여도</caption>"
+        '<thead><tr><th scope="col">변수</th>'
+        f'<th scope="col">기준 A · {_number(case["reference_rows"])}행</th>'
+        f'<th scope="col">비교 B · {_number(diagnostic["reference_rows"])}행</th>'
+        '<th scope="col">방향</th></tr></thead><tbody>'
+        + "".join(rows)
+        + f'</tbody></table><p class="note">{weighting} · 절댓값 순위에서 0은 제외하고 '
+        "동률은 고정된 변수 순서로 정합니다. 행이 달라도 통계적 독립을 보장하지 않습니다. "
+        "B의 재구성 오차는 전체 변수로 계산합니다. 표에 나온 변수만 더하면 원시 점수와 "
+        "다를 수 있습니다. 점별 95% 신뢰구간에는 표본 변경 효과가 포함되지 않습니다.</p>"
     )
 
 
@@ -169,7 +275,7 @@ def _evidence(case: dict) -> str:
     rule = {"ALL": "전건 조사", "NONE": "전건 제외"}.get(policy["kind"])
     if rule is None:
         relation = "임계치 이상" if case["recommended_for_review"] else "임계치 미만"
-        rule = f"{relation} · 기준 {_percent(policy['threshold'])}"
+        rule = f"{relation} · 기준 {_percent(policy['threshold'])} · 반올림 전 점수로 판정"
     score = _percent(point["probability"])
     interval = _interval(uncertainty["probability_interval"], uncertainty["reason"], _percent)
     action = "모의 조사 대상" if case["recommended_for_review"] else "모의 조사 제외"
@@ -208,7 +314,8 @@ def _evidence(case: dict) -> str:
         f"/ 계획 {_number(uncertainty['draws']):,}회. 모델 종류와 참조 표본, 정책을 고정한 "
         "추정 변동입니다.</p>"
         f"<h3>변수별 기여도 · {scale}</h3><p>{_MODELS[case['model']]}</p>"
-        + _factors(point, scale, key, uncertainty.get("top_three_recurrence", {}))
+        + _factors(point, scale, key, uncertainty)
+        + _reference_comparison(case, scale)
     )
 
 
@@ -224,6 +331,16 @@ def _identity(case: dict, event: dict) -> str:
     if case.get("reference_digest"):
         rows = _number(case["reference_rows"])
         values.append((f"학습 참조 {rows}건", case["reference_digest"]))
+    diagnostic = case.get("reference_sensitivity")
+    if diagnostic and diagnostic["reason"] is None:
+        values.append(("비교 참조 B", diagnostic["reference_digest"]))
+        values.append(("비교 기준값", str(_number(diagnostic["base"]))))
+        values.append(("비교 재구성 오차", str(_number(diagnostic["reconstruction_error"]))))
+        for row in diagnostic["comparison"]:
+            name = row["feature"]
+            before = _number(case["point"]["contributions"][name])
+            after = _number(row["alternative_value"])
+            values.append((f"{_FEATURES[name]} · A → B", f"{before} → {after}"))
     if case.get("policy", {}).get("kind") == "THRESHOLD":
         values.append(("반올림 전 임계치", str(_number(case["policy"]["threshold"]))))
     point = case.get("point", {})

@@ -38,6 +38,7 @@ class ExplanationReference:
     categorical_levels: dict[str, tuple[str | float, ...]]
     numeric_bounds: dict[str, tuple[float, float]]
     reference_digest: str
+    alternative: "ExplanationReference | None" = None
 
     def out_of_support(self, row: pd.DataFrame) -> tuple[str, ...]:
         """Name case covariates outside the full training population's support."""
@@ -104,6 +105,16 @@ class CaseIntervals:
     reason: str | None
     sign_agreement: dict[str, float | None]
     top_three_recurrence: dict[str, float | None]
+    sign_counts: dict[str, dict[str, int] | None]
+
+    def point_sign_agreement(self, original: PointExplanation | SeverityPoint) -> dict:
+        """Compare each nonzero point direction with all valid draws, including zeros."""
+        agreement = dict.fromkeys(COVARIATES)
+        for name, counts in self.sign_counts.items():
+            value = original.contributions[name]
+            if counts is not None and value != 0:
+                agreement[name] = counts["positive" if value > 0 else "negative"] / self.valid_draws
+        return agreement
 
 
 def _seed(seed: int) -> int:
@@ -148,7 +159,9 @@ def _normalized_weights(weights: np.ndarray, length: int) -> np.ndarray:
     return weights.astype(np.float64) / total
 
 
-def build_reference(train: pd.DataFrame, seed: int, *, severity=False) -> ExplanationReference:
+def build_reference(
+    train: pd.DataFrame, seed: int, *, severity=False, compare=False
+) -> ExplanationReference:
     """Freeze training support and a background weighted by exposure or by claim."""
     seed = _seed(seed)
     features = _features(train)
@@ -166,28 +179,32 @@ def build_reference(train: pd.DataFrame, seed: int, *, severity=False) -> Explan
             return sha256(f"v1:claim-reference:{seed}:{ids[i]}".encode()).digest(), ids[i]
         return _policy_hash(ids[i], seed, "v2-explanation-reference"), ids[i]
 
-    indices = nsmallest(
-        MAX_REFERENCE_ROWS,
-        range(len(train)),
-        key=rank,
-    )
-    background = features.iloc[indices].reset_index(drop=True)
-    weights = _normalized_weights(exposure[indices], len(background))
+    # Keep the primary sample and digest unchanged. Only compare equally sized samples.
+    paired = compare and len(train) >= 2 * MAX_REFERENCE_ROWS
+    count = 2 * MAX_REFERENCE_ROWS if paired else MAX_REFERENCE_ROWS
+    indices = nsmallest(count, range(len(train)), key=rank)
     categorical = {name: tuple(sorted(features[name].unique().tolist())) for name in CATEGORICAL}
     numeric = {name: (float(features[name].min()), float(features[name].max())) for name in NUMERIC}
-    payload = {
-        "version": 1,
-        "seed": seed,
-        "row_keys": [ids[index] for index in indices],
-        "features": background.to_dict(orient="split"),
-        "weights": weights.tolist(),
-        "categorical_levels": categorical,
-        "numeric_bounds": numeric,
-    }
-    digest = sha256(
-        json.dumps(payload, sort_keys=True, allow_nan=False).encode("utf-8")
-    ).hexdigest()
-    return ExplanationReference(background, weights, categorical, numeric, digest)
+
+    def freeze(selected, alternative=None):
+        background = features.iloc[selected].reset_index(drop=True)
+        weights = _normalized_weights(exposure[selected], len(background))
+        payload = {
+            "version": 1,
+            "seed": seed,
+            "row_keys": [ids[index] for index in selected],
+            "features": background.to_dict(orient="split"),
+            "weights": weights.tolist(),
+            "categorical_levels": categorical,
+            "numeric_bounds": numeric,
+        }
+        digest = sha256(
+            json.dumps(payload, sort_keys=True, allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        return ExplanationReference(background, weights, categorical, numeric, digest, alternative)
+
+    alternate = freeze(indices[MAX_REFERENCE_ROWS:]) if paired else None
+    return freeze(indices[:MAX_REFERENCE_ROWS], alternate)
 
 
 def _single_case(row: pd.DataFrame) -> pd.DataFrame:
@@ -343,6 +360,60 @@ def explain_point(
     )
 
 
+def reference_sensitivity(
+    model: MeanFrequency | FrequencyModel | Pipeline,
+    row: pd.DataFrame,
+    point: PointExplanation | SeverityPoint,
+    alternative: ExplanationReference | None,
+) -> dict:
+    """Vary only the background. This diagnostic never enters interval or policy selection."""
+    if point.structural_zero:
+        return {"reason": "STRUCTURAL_ZERO"}
+    if point.reconstruction_error > RECONSTRUCTION_TOLERANCE:
+        return {"reason": "RECONSTRUCTION_FAILURE"}
+    if alternative is None:
+        return {"reason": "INSUFFICIENT_REFERENCE_ROWS"}
+    try:
+        other = explain_point(model, row, alternative.background, alternative.weights)
+    except _FIT_FAILURES:
+        return {"reason": "REFERENCE_EVALUATION_FAILURE"}
+    if other.reconstruction_error > RECONSTRUCTION_TOLERANCE:
+        return {"reason": "RECONSTRUCTION_FAILURE"}
+    if isinstance(point, SeverityPoint):
+        base = other.base_logit
+        same_score = point.logit == other.logit
+    else:
+        base = other.base_log_rate
+        same_score = point.log_rate == other.log_rate
+    if not same_score or other.probability != point.probability:
+        return {"reason": "REFERENCE_SCORE_MISMATCH"}
+
+    def ranks(values):
+        # Stable ordering for equal absolute contributions. A zero has no rank.
+        order = sorted(COVARIATES, key=lambda name: -abs(values[name]))
+        return {name: i for i, name in enumerate(order, 1) if values[name] != 0}
+
+    primary = ranks(point.contributions)
+    secondary = ranks(other.contributions)
+    features = dict.fromkeys([*list(primary)[:3], *list(secondary)[:3]])
+    return {
+        "reason": None,
+        "reference_rows": len(alternative.background),
+        "reference_digest": alternative.reference_digest,
+        "base": base,
+        "reconstruction_error": other.reconstruction_error,
+        "comparison": [
+            {
+                "feature": name,
+                "rank": primary.get(name),
+                "alternative_rank": secondary.get(name),
+                "alternative_value": other.contributions[name],
+            }
+            for name in features
+        ],
+    }
+
+
 def _interval(values: list[float]) -> Interval | None:
     lower, upper = np.percentile(values, [2.5, 97.5], method="linear")
     return Interval(float(lower), float(upper)) if lower < upper else None
@@ -354,6 +425,7 @@ def _summarize_draws(
     valid = len(points)
     intervals = dict.fromkeys(COVARIATES)
     sign_agreement = dict.fromkeys(COVARIATES)
+    sign_counts = dict.fromkeys(COVARIATES)
     recurrence = dict.fromkeys(COVARIATES)
     probability, log_rate = None, None
     if units < MIN_RESAMPLING_UNITS:
@@ -381,10 +453,15 @@ def _summarize_draws(
                 if intervals[name] is None:
                     reasons[name] = "DEGENERATE_DISTRIBUTION"
                 signs = np.sign(values).astype(int) + 1
-                sign_agreement[name] = int(np.bincount(signs).max()) / valid
+                counts = np.bincount(signs, minlength=3).tolist()
+                sign_counts[name] = dict(zip(("negative", "zero", "positive"), counts, strict=True))
+                sign_agreement[name] = max(counts) / valid  # legacy modal share, including ties
                 recurrence[name] = (
                     sum(
-                        any(item.feature == name for item in point.top_contributions)
+                        any(
+                            item.feature == name and item.value != 0
+                            for item in point.top_contributions
+                        )
                         for point in points
                     )
                     / valid
@@ -403,6 +480,7 @@ def _summarize_draws(
         reason,
         sign_agreement,
         recurrence,
+        sign_counts,
     )
 
 

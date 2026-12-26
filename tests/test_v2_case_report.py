@@ -13,6 +13,7 @@ from motorclaimlab.audit import (
     write_case_bundle,
 )
 from motorclaimlab.v2_bundle import digest
+from motorclaimlab.v2_explain import _summary
 
 META = {"study_digest": "b" * 64, "selection_digest": "c" * 64}
 REPORT = "case-report.html"
@@ -126,6 +127,78 @@ def test_signed_evidence_is_also_available_as_text_and_uses_log_rate(tmp_path, c
     assert "0 포함" in text
 
 
+def test_original_direction_counts_and_reference_change_are_separate_local_evidence(tmp_path, case):
+    case.update(reference_rows=64, reference_digest="e" * 64)
+    case["point"]["contributions"] = {"DrivAge": 0.3, "BonusMalus": -0.15, "Area": 0.05}
+    driver, bonus, area = case["point"]["top_contributions"]
+    driver["confidence_interval"] = {"lower": -0.47, "upper": 0.3}
+    bonus["confidence_interval"] = {"lower": -0.15, "upper": 0.0}
+    area.update(confidence_interval=None, interval_reason="DEGENERATE_DISTRIBUTION")
+    case["reasons"].append("TOP_CONTRIBUTION_INTERVAL_UNAVAILABLE")
+    case["uncertainty"].update(
+        valid_draws=190,
+        sign_agreement={"DrivAge": 0.9, "BonusMalus": 0.5, "Area": 1.0},
+        point_sign_agreement={"DrivAge": 0.1, "BonusMalus": 0.5, "Area": 0.0},
+        sign_counts={
+            "DrivAge": {"negative": 171, "zero": 0, "positive": 19},
+            "BonusMalus": {"negative": 95, "zero": 95, "positive": 0},
+            "Area": {"negative": 0, "zero": 190, "positive": 0},
+        },
+    )
+    case["reference_sensitivity"] = {
+        "reason": None,
+        "reference_rows": 64,
+        "reference_digest": "d" * 64,
+        "base": -1.1,
+        "reconstruction_error": 0.0,
+        "comparison": [
+            {"feature": "DrivAge", "rank": 1, "alternative_rank": 2, "alternative_value": -0.2},
+            {
+                "feature": "BonusMalus",
+                "rank": 2,
+                "alternative_rank": 1,
+                "alternative_value": -0.317,
+            },
+            {"feature": "Area", "rank": 3, "alternative_rank": None, "alternative_value": 0.0},
+        ],
+        "private_extra": "never-emit-this-reference-label",
+    }
+    output = tmp_path / "paired"
+    publish(output, case)
+    lines = Document(output / REPORT).text
+    assert any("B의 재구성 오차는 전체 변수" in line for line in lines)
+    text = " ".join(lines)
+    assert "원래 방향" in text and "19/190회" in text and "10%" in text
+    assert "최빈" in text and "90%" in text and "동률" in text and "0도 분모" in text
+    assert any("최빈" in line and "감소" in line and "90%" in line for line in lines)
+    assert any("동률" in line and "50%" in line and "감소" not in line for line in lines)
+    assert _summary(output)["reference_comparisons"] == 1
+    assert "참조 표본" in text and "64행" in text and "노출 가중" in text
+    assert "방향 반전" in text and "-0.317" in text and "1위" in text and "2위" in text
+    assert "모의 조사 제외" in text and "never-emit-this-reference-label" not in text
+    assert case["reference_sensitivity"]["reference_digest"] in text
+    assert load_case_bundle(output).events[0]["explanation_digest"] == digest(case)
+
+
+def test_short_reference_and_insufficient_refits_are_not_reported_as_stability(tmp_path, case):
+    case["reference_sensitivity"] = {"reason": "INSUFFICIENT_REFERENCE_ROWS"}
+    case["uncertainty"].update(
+        valid_draws=189,
+        reason="INSUFFICIENT_VALID_DRAWS",
+        probability_interval=None,
+        point_sign_agreement={"DrivAge": None},
+        sign_counts={"DrivAge": None},
+    )
+    output = tmp_path / "thin"
+    publish(output, case)
+    text = " ".join(Document(output / REPORT).text)
+    assert "128행" in text and "비교 보류" in text
+    assert _summary(output)["reference_comparisons"] == 0
+    assert "원래 방향" in text and "190회" in text and "189회" in text
+    assert "방향 반전" not in text and "None" not in text
+    assert "모의 조사 제외" in text
+
+
 @pytest.mark.parametrize("track", ["temporal_frequency", "claim_severity"])
 def test_calendar_uncertainty_and_score_scale_follow_the_selected_track(tmp_path, case, track):
     case["track"] = track
@@ -183,6 +256,19 @@ def test_barely_below_threshold_preserves_unrounded_interval_and_recurrence(tmp_
     assert "0.199999999999" in text and "0.199999999998" in text
     assert "모의 조사 제외" in text and "임계치 미만" in text
     assert "89.2%" in text and "31.5%" in text
+    visible = (output / REPORT).read_text(encoding="utf-8").split("<details", 1)[0]
+    assert "반올림 전 점수로 판정" in visible
+
+
+def test_zero_placeholder_has_no_rank_but_keeps_its_interval(tmp_path, case):
+    case["point"]["top_contributions"][-1].update(
+        value=0.0, confidence_interval={"lower": -0.041, "upper": 0.027}
+    )
+    output = tmp_path / "zero"
+    publish(output, case)
+    text = " ".join(Document(output / REPORT).text)
+    assert "변화 없음 · 순위 제외" in text
+    assert "-0.0410" in text and "+0.0270" in text
 
 
 def test_invalid_explanation_cannot_leak_unknown_fields_or_create_partial_output(tmp_path, case):
@@ -248,6 +334,7 @@ def test_legacy_bundle_accepts_review_and_retains_escaped_chronological_history(
         (legacy / filename).write_bytes((initial / filename).read_bytes())
     (legacy / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     parent = legacy
+    assert "reference_comparisons" not in _summary(legacy)
     previous = None
     for index, decision in enumerate(("CHECK_AGAIN", "SEEN"), start=1):
         verified = load_case_bundle(parent)
